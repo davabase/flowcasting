@@ -75,11 +75,20 @@ class Sharpness:
         eff = []
         for lead in range(self.leads):
             below = np.flatnonzero((ratio[lead] < 0.5) & (k >= 1))
-            eff.append(float(wavelength[below[0]]) if len(below) else 2.0)
+            # Report the last passing bin. The largest wavelength is the reporting ceiling
+            # when the forecast already falls below half power there.
+            last_passing = max(1, below[0] - 1) if len(below) else len(k) - 1
+            eff.append(float(wavelength[last_passing]))
         band = (wavelength >= SMALL_SCALES[0]) & (wavelength <= SMALL_SCALES[1])
-        small = (self.psd_pred[:, band].sum(1) / self.psd_obs[:, band].sum(1)).cpu().numpy()
-        fss_lead = (1 - self.fss_num / self.fss_den.clamp(min=1e-30)).cpu().numpy()
-        fss_all = (1 - self.fss_num.sum(-1) / self.fss_den.sum(-1).clamp(min=1e-30)).cpu().numpy()
+        observed = self.psd_obs[:, band].sum(1)
+        small = torch.where(observed > 0, self.psd_pred[:, band].sum(1) / observed, 0).cpu().numpy()
+
+        def fss(num, den):
+            # No events on either side means there is no observed skill to score at this threshold.
+            return torch.where(den > 0, 1 - num / den, 0).cpu().numpy()
+
+        fss_lead = fss(self.fss_num, self.fss_den)
+        fss_all = fss(self.fss_num.sum(-1), self.fss_den.sum(-1))
         return {
             'wavelength_km': [float(w) if np.isfinite(w) else None for w in wavelength],
             'psd_ratio': ratio.tolist(),                      # (leads, bins)
@@ -89,8 +98,8 @@ class Sharpness:
             'small_scale_power': small.tolist(),              # per lead, 4-16 km band, pred / obs
             'fss_thresholds': list(FSS_THRESHOLDS), 'fss_windows_km': list(FSS_WINDOWS),
             'fss': fss_all.tolist(), 'fss_per_lead': fss_lead.tolist(),
-            'hist_pred': (self.hist_pred / self.hist_pred.sum()).cpu().numpy().tolist(),
-            'hist_obs': (self.hist_obs / self.hist_obs.sum()).cpu().numpy().tolist(),
+            'hist_pred': (self.hist_pred / self.hist_pred.sum().clamp_min(1)).cpu().numpy().tolist(),
+            'hist_obs': (self.hist_obs / self.hist_obs.sum().clamp_min(1)).cpu().numpy().tolist(),
         }
 
 

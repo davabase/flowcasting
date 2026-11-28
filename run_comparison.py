@@ -43,8 +43,10 @@ def resume(name):
         if completed:
             return
     arguments = ['train.py']
+    if not config.get('init_from') and config.get('hint_init_from'):
+        config['init_from'] = config['hint_init_from']
     for key, value in config.items():
-        if key in ('model', 'gpu', 'torch', 'resume'):
+        if value is None or key in ('model', 'gpu', 'torch', 'resume', 'hint_init_from'):
             continue
         flag = '--' + key.replace('_', '-')
         if isinstance(value, bool):

@@ -9,6 +9,7 @@ import torch
 ROOT = Path(__file__).resolve().parent.parent / 'data' / 'sevir'
 TRAIN_DIR = ROOT / 'vil_train'
 TEST_FILE = ROOT / 'data' / 'processed' / 'nowcast_testing_000.h5'
+TEST_START = '2019-06-01'
 IN_FRAMES, OUT_FRAMES = 13, 12          # 65 min of context -> 60 min of forecast (5-min frames)
 WINDOW = IN_FRAMES + OUT_FRAMES
 
@@ -29,6 +30,8 @@ def load_manifest(split=None, require_done=True, exclude_missing=True, directory
         events = events[done[events.slot.values]]
     if split is not None:
         events = events[events.split == split]
+    if directory.resolve() == TRAIN_DIR.resolve() and (pd.to_datetime(events.time_utc) >= TEST_START).any():
+        raise ValueError(f'{directory}: training/validation events must precede {TEST_START}')
     return events.reset_index(drop=True)
 
 
@@ -52,7 +55,8 @@ class _EventArray:
             self._file = open(Path(self.directory) / 'events.npy', 'rb', buffering=0)
         out = np.empty((frames, 384, 384), np.uint8)
         self._file.seek(self._offset + (int(slot) * 49 + int(start)) * self.FRAME)
-        self._file.readinto(memoryview(out).cast('B'))
+        if self._file.readinto(memoryview(out).cast('B')) != out.nbytes:
+            raise EOFError(f'{self.directory}: incomplete event at slot {slot}, frame {start}')
         return out
 
     def __getstate__(self):
@@ -66,6 +70,8 @@ class TrainWindows(_EventArray, torch.utils.data.Dataset):
 
     def __init__(self, samples_per_epoch=20000, augment=True, frames=WINDOW, seed=0, refresh_every=500):
         self.slots = load_manifest('train').slot.values
+        if not len(self.slots):
+            raise ValueError('No complete training events in the SEVIR manifest')
         self.samples_per_epoch, self.augment, self.frames, self.seed = samples_per_epoch, augment, frames, seed
         self.refresh_every, self.calls = refresh_every, 0
 
@@ -96,6 +102,8 @@ class ValWindows(_EventArray, torch.utils.data.Dataset):
         if max_events is not None:
             slots = slots[:max_events]
         self.items = [(s, t) for s in slots for t in starts if t + frames <= 49]
+        if not self.items:
+            raise ValueError('No complete validation windows in the SEVIR manifest')
         self.frames = frames
 
     def __len__(self):
@@ -118,16 +126,27 @@ def read_event(slot, directory=TRAIN_DIR):
 _READERS = {}
 
 
+def iter_val_blocks(block=16):
+    """Yield the fixed validation windows in manifest order."""
+    data = ValWindows()
+    for start in range(0, len(data), block):
+        yield start, np.stack([data[i].numpy() for i in range(start, min(start + block, len(data)))])
+
+
 def iter_test_blocks(path=TEST_FILE, block=117):
     """Yield (start index, uint8 array (n, 25, 384, 384)) from the official SEVIR nowcast test set.
 
     The HDF5 chunks span 117 samples, so reading block-aligned slices is ~100x faster than per sample.
     """
     with h5py.File(path, 'r') as source:
-        count = source['IN_vil'].shape[0]
+        inputs, targets = source['IN_vil'], source['OUT_vil']
+        if (inputs.shape[-1] != IN_FRAMES or targets.shape[-1] != OUT_FRAMES
+                or inputs.shape[:3] != targets.shape[:3] or inputs.shape[0] == 0):
+            raise ValueError(f'{path}: incompatible SEVIR input and target datasets')
+        count = inputs.shape[0]
         for start in range(0, count, block):
             stop = min(count, start + block)
-            x = np.concatenate([source['IN_vil'][start:stop], source['OUT_vil'][start:stop]], axis=-1)
+            x = np.concatenate([inputs[start:stop], targets[start:stop]], axis=-1)
             yield start, np.ascontiguousarray(x.transpose(0, 3, 1, 2))
 
 
