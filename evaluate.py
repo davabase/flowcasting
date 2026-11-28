@@ -1,4 +1,4 @@
-"""Score forecasts on the official SEVIR nowcast test set (1,872 windows, Jun-Nov 2019).
+"""Score forecasts on the official SEVIR test set or the fixed local validation windows.
 
 Methods: persistence, DIS optical flow, pysteps Lucas-Kanade extrapolation and neural models, plus any
 checkpoint via --models "Display name=path,...". Metrics follow the SEVIR/Earthformer convention (see
@@ -55,7 +55,7 @@ def main():
     parser.add_argument('--vram-gb', type=float, default=2.5)
     parser.add_argument('--duty', type=float, default=1.0, help='Fraction of wall time on the GPU (<1 throttles)')
     args = parser.parse_args()
-    methods = [m for m in args.methods.split(',') if m]     # --methods "" scores only --models
+    methods = [m for m in args.methods.split(',') if m]     # --methods= scores only --models
     if any(m not in NAMES for m in methods):
         parser.error(f'Methods must be chosen from {list(NAMES)}')
     if args.chunk < 1 or args.threads < 1 or (args.limit is not None and args.limit < 1):
@@ -75,7 +75,10 @@ def main():
             parser.error(f'{metrics_path} already contains a different evaluation split or window limit')
     device = args.device
     if device.startswith('cuda'):
-        torch.cuda.set_per_process_memory_fraction(min(1.0, args.vram_gb * 1e9 / torch.cuda.mem_get_info()[1]))
+        if device == 'cuda':
+            device = f'cuda:{torch.cuda.current_device()}'
+        total_memory = torch.cuda.mem_get_info(device)[1]
+        torch.cuda.set_per_process_memory_fraction(min(1.0, args.vram_gb * 1e9 / total_memory), device=device)
 
     jobs = []   # (key, display name, model source or None)
     for method in methods:
@@ -95,8 +98,10 @@ def main():
     blocks = iter_test_blocks if args.split == 'test' else iter_val_blocks
     for method, display, source in jobs:
         model = None
+        weights = None
         if source is not None:
-            from flowcast.predict import forecast, load_model
+            from flowcast.predict import forecast, load_model, source_record
+            weights = source_record(source)
             model = load_model(source, device)
         # Earthformer's full-resolution conv stem needs ~1 GB per window at inference: one window per batch.
         is_earthformer = source is not None and getattr(model, 'config', {}).get('arch') == 'earthformer'
@@ -136,7 +141,7 @@ def main():
                     samples.setdefault(k, []).append(v)
                 if args.duty < 1.0:
                     if device.startswith('cuda'):
-                        torch.cuda.synchronize()
+                        torch.cuda.synchronize(device)
                     time.sleep(max(0.0, (time.time() - tick) * (1 - args.duty) / args.duty))
                     tick = time.time()
             count += len(block)
@@ -149,6 +154,9 @@ def main():
         result['chunk'] = chunk
         result['elapsed_seconds'] = time.time() - started
         result['source'] = source
+        result['weights'] = weights
+        result['torch'] = str(torch.__version__)
+        result['device'] = torch.cuda.get_device_name(device) if device.startswith('cuda') else device
         if method == 'pysteps':
             from importlib.metadata import version
             result['configuration'] = {

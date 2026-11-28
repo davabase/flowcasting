@@ -43,11 +43,10 @@ def _thr(x, thresholds):
 
 def soft_masks(pred, thresholds=THRESHOLDS, tau=TAU):
     """pred (B, T, H, W) on [0, 1] -> (K, B, T, H, W) soft exceedance probabilities."""
-    threshold = _thr(pred, thresholds)
-    floor = torch.sigmoid(-threshold / tau)
-    probability = torch.sigmoid((pred.unsqueeze(0) * 255 - threshold) / tau)
-    # A dry pixel contributes zero area even when the sigmoid's tail is appreciable.
-    return ((probability - floor) / (1 - floor)).clamp_min(0)
+    value = pred.unsqueeze(0).clamp_min(0) * (255 / tau)
+    threshold = _thr(pred, thresholds) / tau
+    # Subtract and renormalize the sigmoid's dry-pixel floor without cancellation.
+    return -torch.expm1(-value) * torch.sigmoid(value - threshold)
 
 
 def hard_masks(target, thresholds=THRESHOLDS):

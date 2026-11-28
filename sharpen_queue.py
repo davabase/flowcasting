@@ -65,7 +65,7 @@ def train(script, arguments, run_dir, log, default_steps):
 
 
 def score(out, log, methods='', models=''):
-    code = run(['evaluate.py', '--split', 'val', '--methods', methods, '--models', models,
+    code = run(['evaluate.py', '--split', 'val', f'--methods={methods}', f'--models={models}',
                 '--out', out, '--vram-gb', '5', '--duty', '0.85'], log)
     if code != 0:
         raise SystemExit(f'Validation failed. See {log}')
@@ -85,11 +85,11 @@ def main():
         if spec.startswith('eval:'):
             source = spec.removeprefix('eval:')
         elif spec.startswith('refine:'):
-            source = train('train_refiner.py', spec.removeprefix('refine:'), Path('runs/refine') / name,
+            source = train('train_refiner.py', spec.removeprefix('refine:'), Path('runs/audited/refine') / name,
                            logs / f'sharp_{name}.log', default_steps=4000)
         else:
             arch = 'flowcast' if name.startswith('fc_') else 'earthformer'
-            source = train('train.py', f'{COMMON[arch]} {SHARED} {spec}', Path('runs/sharp') / name,
+            source = train('train.py', f'{COMMON[arch]} {SHARED} {spec}', Path('runs/audited/sharp') / name,
                            logs / f'sharp_{name}.log', default_steps=60000)
         score(OUT, logs / f'sharp_val_{name}.log', models=f'{name}={source}')
 

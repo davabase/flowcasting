@@ -68,12 +68,12 @@ class _EventArray:
 class TrainWindows(_EventArray, torch.utils.data.Dataset):
     """Random 25-frame windows from random training events, with dihedral augmentation."""
 
-    def __init__(self, samples_per_epoch=20000, augment=True, frames=WINDOW, seed=0, refresh_every=500):
+    def __init__(self, samples_per_epoch=20000, augment=True, frames=WINDOW, seed=0, refresh_every=500, offset=0):
         self.slots = load_manifest('train').slot.values
         if not len(self.slots):
             raise ValueError('No complete training events in the SEVIR manifest')
         self.samples_per_epoch, self.augment, self.frames, self.seed = samples_per_epoch, augment, frames, seed
-        self.refresh_every, self.calls = refresh_every, 0
+        self.refresh_every, self.calls, self.offset = refresh_every, 0, offset
 
     def __len__(self):
         return self.samples_per_epoch
@@ -83,7 +83,7 @@ class TrainWindows(_EventArray, torch.utils.data.Dataset):
         self.calls += 1
         if self.refresh_every and self.calls % self.refresh_every == 0:
             self.slots = load_manifest('train').slot.values
-        rng = np.random.default_rng((self.seed, index, torch.initial_seed() % (2 ** 31)))
+        rng = np.random.default_rng((self.seed, self.offset + index))
         slot = self.slots[rng.integers(len(self.slots))]
         start = rng.integers(0, 49 - self.frames + 1)
         x = self.read(slot, start, self.frames)

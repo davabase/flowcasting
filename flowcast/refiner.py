@@ -31,7 +31,7 @@ class TextureGenerator(nn.Module):
         super().__init__()
         self.frames, self.cond, self.noise = frames, cond, noise
         w0, w1, w2, w3 = widths
-        self.inp = nn.Conv2d(frames + cond, w0, 3, padding=1)
+        self.inp = nn.Conv2d(frames + min(cond, 4), w0, 3, padding=1)
         self.e0, self.e1, self.e2 = ResBlock(w0), ResBlock(w1), ResBlock(w2)
         self.down0 = nn.Conv2d(w0, w1, 3, stride=2, padding=1)
         self.down1 = nn.Conv2d(w1, w2, 3, stride=2, padding=1)
@@ -48,6 +48,9 @@ class TextureGenerator(nn.Module):
         self.out = nn.Conv2d(w0, frames, 3, padding=1)
         nn.init.zeros_(self.out.weight)       # starts as the identity on the base forecast
         nn.init.zeros_(self.out.bias)
+        if cond > 4:
+            from .hintnets import append_input_channels
+            self.inp = append_input_channels(self.inp, cond - 4)
 
     def forward(self, base, context, generator=None):
         """base (B, 12, H, W), context (B, 4, H, W) on [0, 1] -> refined (B, 12, H, W)."""
@@ -87,15 +90,25 @@ class RefinedModel(nn.Module):
     """Frozen base forecaster + texture refiner behind the FlowCast model interface (one sample per call).
     A fixed seed makes evaluation reproducible: the n-th call always uses the same noise."""
 
-    def __init__(self, base, refiner, seed=0):
+    def __init__(self, base, refiner, seed=0, use_hints=False, base_format='raw'):
         super().__init__()
         self.base, self.refiner = base, refiner
         self.config = {'arch': getattr(base, 'config', {}).get('arch', 'refined')}
-        self.seed = seed
+        self.seed, self.use_hints, self.base_format = seed, use_hints, base_format
         self._gen = None
 
     def forward(self, x):
-        if self._gen is None:
+        from .predict import prepare_base
+        if self._gen is None or self._gen.device != x.device:
             self._gen = torch.Generator(device=x.device).manual_seed(self.seed)
-        base = self.base(x)['forecast'].float()
-        return {'forecast': self.refiner(base, x[:, -self.refiner.cond:].float(), generator=self._gen)}
+        base = prepare_base(self.base(x)['forecast'], self.base_format)
+        return {'forecast': self.refiner(base, refiner_context(x, self.use_hints), generator=self._gen)}
+
+
+def refiner_context(x, use_hints=False, motion=None):
+    """Last 4 observations, plus the run-time hint channels (flowcast/hints.py) when use_hints."""
+    context = x[:, -4:].float()
+    if use_hints:
+        from .hintnets import _hint_stack
+        context = torch.cat([context, _hint_stack(x, motion)], 1)
+    return context

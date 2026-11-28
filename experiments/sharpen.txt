@@ -15,8 +15,8 @@ fc_split_gan  | --loss lpmse:1,spectral:0.5,gan:1
 fc_split_k    | --loss lpmse:1,kspace:1,gan:1
 fc_split_wk   | --loss lpwmse:1,kspace:1,gan:1                # FlowCastNet's intensity weighting, above 16 km only
 # Scale blend (no training): Earthformer's scales above ~16 km + sharpened FlowCastNet's detail below.
-blend_k       | eval:blend:earthformer-pretrained|runs/sharp/fc_split_k/last.pt
-blend_wk      | eval:blend:earthformer-pretrained|runs/sharp/fc_split_wk/last.pt
+blend_k       | eval:blend:earthformer-pretrained|runs/audited/sharp/fc_split_k/last.pt
+blend_wk      | eval:blend:earthformer-pretrained|runs/audited/sharp/fc_split_wk/last.pt
 fc_split_wg   | --loss lpwmse:1,gan:1                         # small scales judged only by the discriminator
 blend_oft     | eval:blend:earthformer-pretrained|optical-flow
 # Generative texture refiner (noise-conditioned GAN on top of a frozen forecast; NowcastNet / CasCast style).
@@ -28,9 +28,9 @@ ef_boundary   | --loss mse:1,jaccard:0.5,boundary:0.5          # Kervadec bounda
 ef_hausdorff  | --loss mse:1,hausdorff:1                       # Karimi distance-transform Hausdorff loss
 ef_ssim       | --loss mse:1,ssim:1                            # multi-scale SSIM
 # Focal Tversky base + generative refiner: region-loss skill underneath, GAN texture on top.
-ef_tv_refine  | refine:--base runs/sharp/ef_ftversky/last.pt --steps 6000
+ef_tv_refine  | refine:--base runs/audited/sharp/ef_ftversky/last.pt --steps 6000
 fc_ftversky   | --loss wmse:1,ftversky:1                       # FlowCastNet's own loss + focal Tversky
-fc_tv_refine  | refine:--base runs/sharp/fc_ftversky/last.pt --steps 6000
+fc_tv_refine  | refine:--base runs/audited/sharp/fc_ftversky/last.pt --steps 6000
 # Same, with focal Tversky also inside the refiner objective (pooled ensemble mean), so it cannot shrink the cores.
-ef_tvtv_refine | refine:--base runs/sharp/ef_ftversky/last.pt --steps 6000 --tversky 1
-fc_tvtv_refine | refine:--base runs/sharp/fc_ftversky/last.pt --steps 6000 --tversky 1
+ef_tvtv_refine | refine:--base runs/audited/sharp/ef_ftversky/last.pt --steps 6000 --tversky 1
+fc_tvtv_refine | refine:--base runs/audited/sharp/fc_ftversky/last.pt --steps 6000 --tversky 1

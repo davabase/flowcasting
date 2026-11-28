@@ -52,7 +52,8 @@ class _NumpyOnlyUnpickler(pickle.Unpickler):
         if (module, name) not in self._allowed:
             raise pickle.UnpicklingError(f'refusing to load global {module}.{name}')
         if name == '_reconstruct':
-            return np._core.multiarray._reconstruct
+            multiarray = np._core.multiarray if hasattr(np, '_core') else np.core.multiarray
+            return multiarray._reconstruct
         return {'ndarray': np.ndarray, 'dtype': np.dtype, 'OrderedDict': collections.OrderedDict}[name]
 
 

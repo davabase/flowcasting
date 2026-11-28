@@ -3,7 +3,10 @@
 `path` is a FlowCast checkpoint (FlowCastNet or a fine-tuned Earthformer) or the literal
 'earthformer-pretrained' for the official SEVIR Earthformer weights.
 """
+import hashlib
 import inspect
+import math
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -15,6 +18,33 @@ def model_kwargs(config):
     """Constructor arguments from a checkpoint config (which may also record e.g. the training loss)."""
     params = inspect.signature(FlowCastNet.__init__).parameters
     return {k: v for k, v in config.items() if k in params}
+
+
+def source_record(source):
+    """Record the source specification and a fingerprint of the corresponding weights."""
+    if source == 'earthformer-pretrained':
+        from .earthformer import PRETRAINED
+        path = PRETRAINED
+    elif source == 'optical-flow':
+        return {'source': source}
+    elif source.startswith('blend:'):
+        return {'source': source, 'components': [source_record(part) for part in source[6:].split('|', 1)]}
+    else:
+        path = Path(checkpoint_options(source)[0])
+    digest = hashlib.sha256()
+    with path.open('rb') as weights:
+        for block in iter(lambda: weights.read(1024 * 1024), b''):
+            digest.update(block)
+    return {'source': source, 'sha256': digest.hexdigest()}
+
+
+def checkpoint_options(source):
+    path, _, query = str(source).partition('?')
+    options = dict(kv.split('=', 1) for kv in query.split(';')) if query else {}
+    seed = 0
+    if path.count('@') == 1 and path.rsplit('@', 1)[1].isdigit():
+        path, seed = path.rsplit('@', 1)
+    return path, options, int(seed)
 
 
 class ScaleBlend(torch.nn.Module):
@@ -33,8 +63,9 @@ class ScaleBlend(torch.nn.Module):
         a = self.large(x)['forecast'].float()
         out = self.small(x)
         b = out['forecast'].float()
-        if 'valid' in out:      # no data flows in across the domain edge: fill from the large-scale model there
-            b = out['valid'] * b + (1 - out['valid']) * a
+        if 'valid' in out:
+            # The advected field already contains the coverage weight from zero padding.
+            b = b + (1 - out['valid']) * a
         return {'forecast': _lowpass(a) + b - _lowpass(b)}
 
 
@@ -63,23 +94,52 @@ def load_model(path, device='cuda', use_ema=True):
     if str(path) == 'earthformer-pretrained':
         from .earthformer import load_pretrained
         return load_pretrained(device)[0]
-    seed = 0
-    if str(path).count('@') == 1 and str(path).rsplit('@', 1)[1].isdigit():   # 'refiner.pt@3': noise seed 3
-        path, seed = str(path).rsplit('@', 1)
-        seed = int(seed)
-    ckpt = torch.load(path, map_location=device, weights_only=False)
-    if ckpt['config'].get('arch') == 'refiner':      # generative texture refiner on a frozen base forecaster
+    path, options, seed = checkpoint_options(path)
+    ckpt = torch.load(path, map_location='cpu', weights_only=True, mmap=True)
+    cfg = ckpt['config']
+    arch = cfg.get('arch')
+    allowed = {'hinttex': {'feather'}, 'hintdiff': {'temp', 'ens'}}.get(arch, set())
+    if options.keys() - allowed:
+        raise ValueError(f'Unsupported model options for {path}: {sorted(options.keys() - allowed)}')
+    if arch == 'refiner':      # generative texture refiner on a frozen base forecaster
         from .refiner import RefinedModel, TextureGenerator
-        gen = TextureGenerator().to(device)
+        gen = TextureGenerator(cond=ckpt['config'].get('cond', 4)).to(device)
         gen.load_state_dict(ckpt['ema' if use_ema else 'gen'])
-        return RefinedModel(load_model(ckpt['config']['base'], device, use_ema), gen.eval(), seed=seed).eval()
-    if ckpt['config'].get('arch') == 'earthformer':
+        base_format = cfg.get('base_format', 'uint8' if cfg.get('cache') else 'raw')
+        return RefinedModel(load_model(cfg['base'], device, use_ema), gen.eval(), seed=seed,
+                            use_hints=cfg.get('hints', False), base_format=base_format).eval()
+    if arch in ('hinttex', 'hintdiff'):     # hint-driven refiner on a frozen base
+        from .hintnets import FlowMatchUNet, HintRefined, HintTex
+        net = (HintTex if arch == 'hinttex' else FlowMatchUNet)(**cfg['net'])
+        net.load_state_dict(ckpt['ema' if use_ema else 'model'])
+        if 'feather' in options:          # hinttex: fade texture detail near the inflow edge
+            net.feather = float(options['feather'])
+            if not math.isfinite(net.feather) or net.feather < 0:
+                raise ValueError('feather must be a finite nonnegative radius')
+        return HintRefined(load_model(cfg['base'], device, use_ema), net.to(device).eval(), cfg['arch'],
+                           use_hints=cfg.get('use_hints', True), steps=cfg.get('sample_steps', 16),
+                           scale=cfg.get('scale', 0.1), seed=seed, temp=float(options.get('temp', 1.0)),
+                           ens=int(options.get('ens', 1)), base_format=cfg.get('base_format', 'uint8')).eval()
+    if arch == 'earthformer':
         from .earthformer import EarthformerNowcaster
         model = EarthformerNowcaster()
+    elif arch == 'flowcast_hint':
+        from .hintnets import HintedFlowCast
+        model = HintedFlowCast(hint_channels=ckpt['config']['hint_channels'], **model_kwargs(ckpt['config']))
     else:
         model = FlowCastNet(**model_kwargs(ckpt['config']))
     model.load_state_dict(ckpt['ema' if use_ema else 'model'])
     return model.to(device).to(memory_format=torch.channels_last).eval()
+
+
+def prepare_base(pred, base_format):
+    """Match the base distribution used by the refiner during training."""
+    pred = pred.float()
+    if base_format == 'uint8':
+        return (pred * 255).clamp(0, 255).round() / 255
+    if base_format == 'raw':
+        return pred
+    raise ValueError(f'Unknown base format {base_format!r}')
 
 
 @torch.no_grad()
@@ -92,9 +152,12 @@ def forecast(model, inputs, batch=4, return_parts=False):
     outputs = []
     for i in range(0, len(inputs), batch):
         x = torch.as_tensor(np.asarray(inputs[i:i + batch])).to(device).float().div_(255)
-        with torch.autocast('cuda', dtype=torch.bfloat16):
+        with torch.autocast('cuda', dtype=torch.bfloat16, enabled=device.type == 'cuda'):
             out = model(x.contiguous(memory_format=torch.channels_last))
-        item = {'forecast': (out['forecast'] * 255).clamp_(0, 255)}
+        pred = out['forecast'].float()
+        if not torch.isfinite(pred).all():
+            raise ValueError('Model returned a non-finite forecast')
+        item = {'forecast': (pred * 255).clamp_(0, 255)}
         if return_parts:
             item['flow'] = out['flow']
             item['residual'] = out['residual'] * 255
