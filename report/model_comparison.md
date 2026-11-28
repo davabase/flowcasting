@@ -2,6 +2,8 @@
 
 Completed 2026-11-08 (America/Los_Angeles). All six methods use the same 1,872 official SEVIR test windows, original 384 × 384 grid, 13 input frames, 12 target frames, and shared metrics.
 
+These are historical scores. Checkpoint differences found in a later workspace are documented in the [nowcasting audit](audit.md).
+
 | Method | CSI-M ↑ | CSI ≥ 133 ↑ | MSE ×10⁻³ ↓ |
 |---|---:|---:|---:|
 | Earthformer | 0.4469 | 0.4357 | 3.6364 |

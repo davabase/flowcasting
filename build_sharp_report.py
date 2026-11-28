@@ -1,9 +1,10 @@
-"""Build the loss-function study page (report_sharp/index.html).
+"""Build a study page: the loss-function study (report_sharp/index.html) or the hint study (report_hint/index.html).
 
-Scores come from results/sharp*/metrics.json and figures from the folders written by sharpen_figures.py. The
-narrative is report_sharp/report_text.json; its {{run:metric:fmt}} placeholders are filled with live numbers.
+Scores come from results/<source>/metrics.json and figures from the folders written by sharpen_figures.py. The
+narrative is <out>/report_text.json; its {{run:metric:fmt}} placeholders are filled with live numbers.
 
-    python build_sharp_report.py
+    python build_sharp_report.py                 # loss-function study
+    python build_sharp_report.py --study hint    # hint study (hint_queue.py)
 """
 import argparse
 import json
@@ -18,7 +19,6 @@ from flowcast.metrics import THRESHOLDS, summary_row
 from flowcast.sharpness import sharp_row
 
 ROOT = Path(__file__).resolve().parent
-OUT = ROOT / 'report_sharp'
 
 # Every run: label, model family, loss recipe in words.
 RUNS = {
@@ -52,25 +52,59 @@ RUNS = {
     'ef_tvtv_refine': ('Earthformer + Tversky, Tversky-aware refiner', 'earthformer', 'frozen focal-Tversky Earthformer + texture GAN trained with focal Tversky on the pooled mean (one sample)'),
     'fc_tvtv_refine': ('FlowCastNet + Tversky, Tversky-aware refiner', 'flowcast', 'frozen focal-Tversky FlowCastNet + texture GAN trained with focal Tversky on the pooled mean (one sample)'),
 }
+# The hint study (hint_queue.py, experiments/hints.txt).
+HINT_RUNS = {
+    'fc_hint': ('FlowCastNet + hints', 'flowcast', 'weighted mse + 1 focal Tversky, plus hint channels (optical flow, advected texture, inflow mask, orientation)'),
+    'ef_hinttex': ('HintTex v1: bilinear maps', 'earthformer', 'gain and correction on a 4x coarser grid, bilinear; the correction drew an 8 km dot grid wherever the texture hint was empty'),
+    'ef_hinttex_s': ('HintTex v2: maps low-passed at 4 km', 'earthformer', 'the correction moved to 12-16 km spots'),
+    'ef_hinttex_c': ('HintTex v3: correction low-passed at 8 km', 'earthformer', 'the correction raised its raw amplitude to beat the filter: ~20 km spots'),
+    'ef_hinttex_cf': ('HintTex v3 + faded inflow edge', 'earthformer', 'v3 with texture detail faded out over 10 km inside the inflow edge (inference only)'),
+    'ef_hinttex_d': ('Earthformer + HintTex', 'earthformer', 'frozen Earthformer with an advected texture branch and smooth correction. Oriented-energy gradients enter through the texture branch'),
+    'ef_gan_nohint': ('Earthformer + GAN refiner', 'earthformer', 'frozen Earthformer + Tversky-aware texture GAN, cached data, no hints (one sample)'),
+    'ef_gan_hint': ('Earthformer + GAN refiner + hints', 'earthformer', 'same GAN with the hint channels as extra inputs (one sample)'),
+    'ef_diff_nohint': ('Earthformer + flow matching', 'earthformer', 'frozen Earthformer + 22M-parameter flow-matching residual generator, no hints (one sample, 16 Euler steps)'),
+    'ef_hintdiff': ('Earthformer + flow matching + hints', 'earthformer', 'same generator with the hint channels as extra inputs (one sample, 16 Euler steps)'),
+    'ef_hintdiff_t07': ('Flow matching + hints, temperature 0.7', 'earthformer', 'same generator, starting noise scaled by 0.7 (one sample)'),
+    'ef_hintdiff_ens4': ('Flow matching + hints, mean of 4 samples', 'earthformer', 'mean of 4 samples from the same generator'),
+    'blend_diff': ('Earthformer + generated texture', 'blend', 'Earthformer above ~16 km + the hinted flow-matching sample below ~16 km (no training)'),
+}
+SHARP_ORDER = [
+    ('Reference', ['Persistence', 'Optical flow', 'ef_original', 'fc_original']),
+    ('Earthformer fine-tunes (4,000 windows each, same schedule)',
+     ['ef_mse', 'ef_spectral', 'ef_gan', 'ef_jaccard', 'ef_ftversky', 'ef_boundary', 'ef_hausdorff', 'ef_ssim',
+      'ef_split_spec', 'ef_split_gan', 'ef_split_k']),
+    ('FlowCastNet fine-tunes (20,000 windows each, same schedule)', ['fc_ftversky', 'fc_split_gan', 'fc_split_k', 'fc_split_wk', 'fc_split_wg']),
+    ('Generative refiner on the frozen model (12,000 windows each)', ['ef_refine', 'ef_tv_refine', 'ef_tvtv_refine', 'fc_refine', 'fc_tv_refine', 'fc_tvtv_refine']),
+    ('Scale blends (no training)', ['blend_oft', 'blend_k', 'blend_wk'])]
+HINT_ORDER = [
+    ('Reference', ['Persistence', 'Optical flow', 'ef_original', 'fc_original']),
+    ('Previous study: best sharpened forecasts', ['ef_tvtv_refine', 'blend_oft']),
+    ('Hints for an end-to-end model (20,000 windows each)', ['fc_ftversky', 'fc_hint']),
+    ('Texture transfer on frozen Earthformer (deterministic, 24,000 windows each)', ['ef_hinttex_d', 'ef_hinttex_cf', 'ef_hinttex_c', 'ef_hinttex_s', 'ef_hinttex']),
+    ('GAN refiner on frozen Earthformer, cached data (12,000 windows each)', ['ef_gan_nohint', 'ef_gan_hint']),
+    ('Flow matching on frozen Earthformer, cached data (100,000 windows each)',
+     ['ef_diff_nohint', 'ef_hintdiff', 'ef_hintdiff_t07', 'ef_hintdiff_ens4']),
+    ('Scale split (no training)', ['blend_diff'])]
+STUDIES = {
+    'sharp': {'out': 'report_sharp', 'sources': ('sharp_cpu', 'sharp'), 'runs': RUNS, 'order': SHARP_ORDER},
+    'hint': {'out': 'report_hint', 'sources': ('sharp_cpu', 'sharp', 'hint'), 'runs': {**RUNS, **HINT_RUNS}, 'order': HINT_ORDER},
+}
 COLOR = {'ref': '--ref', 'earthformer': '--s4', 'flowcast': '--s1', 'blend': '--s5'}
 REF_COLOR = {'Persistence': '--s3', 'Optical flow': '--s2'}
 
 
-def load_results():
+def load_results(sources, keep):
     out = {}
-    for name in ('sharp_cpu', 'sharp'):
+    for name in sources:
         path = ROOT / 'results' / name / 'metrics.json'
         if path.exists():
-            out.update(json.loads(path.read_text()))
-    return {k: v for k, v in out.items() if k in RUNS}
+            out.update(json.loads(path.read_text(encoding='utf-8')))
+    return {k: v for k, v in out.items() if k in keep and v.get('split', 'test') == 'test'
+            and v.get('windows') == 1872 and v.get('limit') is None}
 
 
 def row(r):
     return {**summary_row(r), **sharp_row(r)}
-
-
-def color_of(key):
-    return REF_COLOR.get(key) or COLOR[RUNS[key][1]]
 
 
 _PLACEHOLDER = re.compile(r'\{\{([^:{}]+):([^:{}]+):([^{}]+)\}\}')
@@ -97,10 +131,20 @@ def fill(obj, rows):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.parse_args()
-    res = load_results()
+    parser.add_argument('--study', choices=sorted(STUDIES), default='sharp')
+    args = parser.parse_args()
+    study = STUDIES[args.study]
+    out, runs = ROOT / study['out'], study['runs']
+    order = study['order']
+    res = load_results(study['sources'], {k for _, keys in order for k in keys})
+    if 'ef_original' not in res or 'fc_original' not in res:
+        parser.error('The historical report requires the full test scores in results/sharp/metrics.json')
+
+    def color_of(key):
+        return REF_COLOR.get(key) or COLOR[runs[key][1]]
+
     rows = {k: row(v) for k, v in res.items()}
-    text = fill(json.loads((OUT / 'report_text.json').read_text(encoding='utf-8')), rows)
+    text = fill(json.loads((out / 'report_text.json').read_text(encoding='utf-8')), rows)
     hl = text['highlight']                       # which runs the charts and tiles feature
     labels = {k: lab for k, lab, _ in hl['spectrum']}
     picks = set(hl['picks'])                      # labelled on the scatter, highlighted in the table
@@ -124,8 +168,8 @@ def main():
     ]
     points = []
     for k, r in rows.items():
-        points.append({'key': k, 'label': RUNS[k][0], 'recipe': RUNS[k][2], 'color': color_of(k),
-                       'short': labels.get(k, RUNS[k][0]), 'highlight': k in picks,
+        points.append({'key': k, 'label': runs[k][0], 'recipe': runs[k][2], 'color': color_of(k),
+                       'short': labels.get(k, runs[k][0]), 'highlight': k in picks,
                        'rank': hl['picks'].index(k) if k in picks else 99,
                        'detail': r['SmallPow60'], 'csim': r['CSI-M'], 'pool16': r['CSI-M-pool16'],
                        'fss': r['FSS133@17km'], 'csi219': r['CSI-219'], 'mse': r['MSE(1e-3)']})
@@ -142,13 +186,6 @@ def main():
             ('MSE ×10⁻³', 'mse', 'Mean squared error on VIL/255 (lower is better)', '{:.2f}', min),
             ('Eff. res. 60 min', 'eff', 'Shortest wavelength (km) keeping half the observed power', '{:.0f} km', min),
             ('Detail 60 min', 'detail', 'Power at 4-16 km vs real radar', None, None)]
-    order = [('Reference', ['Persistence', 'Optical flow', 'ef_original', 'fc_original']),
-             ('Earthformer fine-tunes (4,000 windows each, same schedule)',
-              ['ef_mse', 'ef_spectral', 'ef_gan', 'ef_jaccard', 'ef_ftversky', 'ef_boundary', 'ef_hausdorff', 'ef_ssim',
-               'ef_split_spec', 'ef_split_gan', 'ef_split_k']),
-             ('FlowCastNet fine-tunes (20,000 windows each, same schedule)', ['fc_ftversky', 'fc_split_gan', 'fc_split_k', 'fc_split_wk', 'fc_split_wg']),
-             ('Generative refiner on the frozen model (12,000 windows each)', ['ef_refine', 'ef_tv_refine', 'ef_tvtv_refine', 'fc_refine', 'fc_tv_refine', 'fc_tvtv_refine']),
-             ('Scale blends (no training)', ['blend_oft', 'blend_k', 'blend_wk'])]
     model_rows = [k for _, ks in order[1:] for k in ks if k in rows] + ['ef_original', 'fc_original']
     best = {}
     for label, key, _, _, fn in cols:
@@ -171,16 +208,19 @@ def main():
                     cells[key] = f'{v * 100:.0f}%' if v >= 0.1 else f'{v * 100:.1f}%'
                 else:
                     cells[key] = fmtstr.format(p[key])
-            grows.append({'label': RUNS[k][0], 'recipe': RUNS[k][2], 'color': color_of(k), 'cells': cells,
+            grows.append({'label': runs[k][0], 'recipe': runs[k][2], 'color': color_of(k), 'cells': cells,
                           'pick': k in hl['picks'],
                           'best': [key for key, b in best.items() if b == k]})
         if grows:
             table_groups.append({'label': glabel, 'rows': grows})
 
     # --- figure sets (each: a folder from sharpen_figures.py + captions), shown with a toggle
+    for src, dst in text.get('copy', []):          # extra images the narrative refers to
+        (out / dst).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / src, out / dst)
     figsets = []
     for fs in text['figsets']:
-        src, dst = ROOT / fs['dir'], OUT / 'figures' / fs['key']
+        src, dst = ROOT / fs['dir'], out / 'figures' / fs['key']
         dst.mkdir(parents=True, exist_ok=True)
         meta = json.loads((src / 'cases.json').read_text())
         cases = []
@@ -215,10 +255,10 @@ def main():
         'table': {'cols': [{'label': c[0], 'key': c[1], 'help': c[2]} for c in cols], 'groups': table_groups},
         'losses': text['losses'],
     }
-    html = (OUT / 'template.html').read_text(encoding='utf-8').replace(
+    html = (out / 'template.html').read_text(encoding='utf-8').replace(
         '{{DATA}}', json.dumps(data, ensure_ascii=False).replace('</', '<\\/'))
-    (OUT / 'index.html').write_text(html, encoding='utf-8')
-    print(f'wrote {OUT / "index.html"} ({len(html) / 1e3:.0f} kB) with {len(points)} runs')
+    (out / 'index.html').write_text(html, encoding='utf-8')
+    print(f'wrote {out / "index.html"} ({len(html) / 1e3:.0f} kB) with {len(points)} runs')
 
 
 if __name__ == '__main__':

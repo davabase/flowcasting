@@ -70,6 +70,7 @@ The report includes a baseline-only comparison when ML evaluation artifacts are 
 ## GPU model training and comparison
 
 Completed test results are recorded in [report/model_comparison.md](report/model_comparison.md).
+The [nowcasting audit](report/audit.md) describes the three experiment tracks, fixes and limitations of the historical scores.
 
 With a CUDA-enabled PyTorch installation, train FlowCastNet from scratch and fine-tune
 Earthformer using the downloaded training events. These commands use validation CSI-M
@@ -96,6 +97,20 @@ rebuild the report, run `python run_comparison.py`. It reads each run's existing
 `logs/comparison_status.json`. Per-stage output is in `logs/comparison_<stage>.log`.
 Only one runner can run at a time. The computer must remain awake; rerun the same
 command after an interruption to continue from the saved checkpoints.
+
+## Sharpening and optical-flow hints
+
+```powershell
+python sharpen_queue.py
+python hint_queue.py
+```
+
+The queues train recipes from `experiments/sharpen.txt` and `experiments/hints.txt` under
+`runs/audited/`. They score the fixed local validation windows in `results/sharp_val`
+and `results/hint_val`. The hint queue uses frozen Earthformer forecasts from
+`data/cache/ef` and compares paired runs with and without the radar-derived channels.
+Use `evaluate.py --split val` for standalone validation and `--split test` for the
+official test set. When using `--limit`, supply a separate `--out` directory.
 
 ## Pipeline
 
