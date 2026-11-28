@@ -43,7 +43,11 @@ def _thr(x, thresholds):
 
 def soft_masks(pred, thresholds=THRESHOLDS, tau=TAU):
     """pred (B, T, H, W) on [0, 1] -> (K, B, T, H, W) soft exceedance probabilities."""
-    return torch.sigmoid((pred.unsqueeze(0) * 255 - _thr(pred, thresholds)) / tau)
+    threshold = _thr(pred, thresholds)
+    floor = torch.sigmoid(-threshold / tau)
+    probability = torch.sigmoid((pred.unsqueeze(0) * 255 - threshold) / tau)
+    # A dry pixel contributes zero area even when the sigmoid's tail is appreciable.
+    return ((probability - floor) / (1 - floor)).clamp_min(0)
 
 
 def hard_masks(target, thresholds=THRESHOLDS):
@@ -82,9 +86,14 @@ def _lowpass(z, sigma=3.0):
     x = torch.arange(-radius, radius + 1, device=z.device, dtype=torch.float32)
     k = torch.exp(-x ** 2 / (2 * sigma ** 2))
     k = k / k.sum()
-    flat = z.flatten(0, 1).unsqueeze(1).float()
-    flat = F.conv2d(F.pad(flat, (radius, radius, 0, 0), mode='reflect'), k.view(1, 1, 1, -1))
-    flat = F.conv2d(F.pad(flat, (0, 0, radius, radius), mode='reflect'), k.view(1, 1, -1, 1))
+    # Inference often runs under autocast. Keep side-channel preprocessing identical to training.
+    with torch.autocast(z.device.type, enabled=False):
+        flat = z.flatten(0, 1).unsqueeze(1).float()
+        h, w = flat.shape[-2:]
+        flat = F.conv2d(F.pad(flat, (radius, radius, 0, 0), mode='reflect' if radius < w else 'replicate'),
+                        k.view(1, 1, 1, -1))
+        flat = F.conv2d(F.pad(flat, (0, 0, radius, radius), mode='reflect' if radius < h else 'replicate'),
+                        k.view(1, 1, -1, 1))
     return flat.view_as(z)
 
 
@@ -234,7 +243,89 @@ def gdl(pred, target):
     return ((dx(pred).abs() - dx(target).abs()).abs().mean() + (dy(pred).abs() - dy(target).abs()).abs().mean())
 
 
-LOSSES = {'mse': mse, 'lpmse': lpmse, 'lpwmse': lpwmse, 'wmse': wmse, 'jaccard': jaccard, 'dice': dice, 'ftversky': focal_tversky,
+_GABOR = {}
+
+
+def _gabor_bank(device, n_orient=4, wavelength=4.0, sigma=2.0, size=13):
+    """Quadrature (even/odd) Gabor pairs at n_orient orientations, zero mean, unit L2 norm: (2 n, 1, size, size)."""
+    key = str(device)
+    if key not in _GABOR:
+        r = torch.arange(size, device=device, dtype=torch.float32) - size // 2
+        y, x = torch.meshgrid(r, r, indexing='ij')
+        env = torch.exp(-(x ** 2 + y ** 2) / (2 * sigma ** 2))
+        ks = []
+        for i in range(n_orient):
+            th = math.pi * i / n_orient
+            u = x * math.cos(th) + y * math.sin(th)
+            for part in (torch.cos(2 * math.pi * u / wavelength), torch.sin(2 * math.pi * u / wavelength)):
+                k = env * part
+                k = k - env * (k.sum() / env.sum())
+                ks.append(k / k.norm())
+        _GABOR[key] = torch.stack(ks)[:, None]
+    return _GABOR[key]
+
+
+def oriented_energy(z, levels=3, pool=4.0):
+    """Local oriented energy: for each level of a 2x pyramid (wavelengths ~4, 8, 16 km), the squared magnitude of
+    quadrature Gabor responses at 4 orientations, Gaussian-pooled over `pool` px of that level. Phase-invariant
+    locally (a quadrature pair's energy does not depend on where inside the envelope a ripple sits), but it
+    keeps the orientation and the location of texture to within the pooling window.
+    z (B, T, H, W) -> list of (B*T, 4, h, w) amplitude maps."""
+    x = z.flatten(0, 1).unsqueeze(1).float()
+    bank = _gabor_bank(z.device)
+    out = []
+    for level in range(levels):
+        e = _gabor_energy_fft(x, bank)   # (N, 4, h, w); circular boundary (single-channel cuDNN convs are slow)
+        e = _fft_blur(e, pool)
+        out.append(torch.sqrt(e.clamp(min=0) + 1e-8))
+        if level < levels - 1:
+            x = F.avg_pool2d(x, 2)
+    return out
+
+
+_GABOR_FFT = {}
+_BLUR_FFT = {}
+
+
+def _fft_blur(z, sigma):
+    """Gaussian blur of (..., h, w) in the Fourier domain (circular boundary)."""
+    h, w = z.shape[-2:]
+    key = (h, w, float(sigma), str(z.device))
+    if key not in _BLUR_FFT:
+        ky = torch.fft.fftfreq(h, device=z.device)[:, None]
+        kx = torch.fft.rfftfreq(w, device=z.device)[None, :]
+        _BLUR_FFT[key] = torch.exp(-2 * math.pi ** 2 * sigma ** 2 * (ky ** 2 + kx ** 2))
+    return torch.fft.irfft2(torch.fft.rfft2(z) * _BLUR_FFT[key], s=(h, w))
+
+
+def _gabor_energy_fft(x, bank):
+    """|even response|^2 + |odd response|^2 of x (N, 1, h, w) for every orientation, via one complex filter per
+    orientation (even + i odd) applied in the Fourier domain."""
+    n, _, h, w = x.shape
+    key = (h, w, str(x.device))
+    if key not in _GABOR_FFT:
+        size = bank.shape[-1]
+        k = torch.complex(bank[0::2, 0], bank[1::2, 0])           # (orient, size, size)
+        padded = torch.zeros(k.shape[0], h, w, dtype=k.dtype, device=x.device)
+        padded[:, :size, :size] = k
+        padded = torch.roll(padded, (-(size // 2), -(size // 2)), dims=(-2, -1))   # centre the kernel on (0, 0)
+        _GABOR_FFT[key] = torch.fft.fft2(padded)
+    r = torch.fft.ifft2(torch.fft.fft2(x[:, 0])[:, None] * _GABOR_FFT[key][None])
+    return r.real ** 2 + r.imag ** 2
+
+
+def loe(pred, target):
+    """Local oriented energy loss: L1 between local oriented amplitude maps of forecast and observation, over 3 scales.
+    A non-adversarial texture loss (in the spirit of Portilla-Simoncelli texture statistics): it asks for the right
+    amount and orientation of fine detail in each ~8-32 km neighbourhood, but not for the exact phase, so
+    detail that is a few km off is not double-penalised."""
+    total = 0.0
+    for a, b in zip(oriented_energy(pred), oriented_energy(target)):
+        total = total + (a - b).abs().mean()
+    return total * 10
+
+
+LOSSES = {'loe': loe, 'mse': mse, 'lpmse': lpmse, 'lpwmse': lpwmse, 'wmse': wmse, 'jaccard': jaccard, 'dice': dice, 'ftversky': focal_tversky,
           'boundary': boundary, 'hausdorff': hausdorff, 'ssim': ssim, 'spectral': spectral, 'kspace': kspace, 'gdl': gdl}
 
 
@@ -267,7 +358,12 @@ def parse_spec(spec):
         name, _, weight = part.strip().partition(':')
         if name not in LOSSES and name != 'gan':
             raise ValueError(f'unknown loss {name!r}; choose from {sorted(LOSSES) + ["gan"]}')
-        out[name] = float(weight or 1.0)
+        weight = float(weight or 1.0)
+        if name in out or not math.isfinite(weight) or weight < 0:
+            raise ValueError(f'invalid or duplicate loss term {part!r}')
+        if not out and (name == 'gan' or weight == 0):
+            raise ValueError('The anchor loss must be a non-adversarial term with positive weight')
+        out[name] = weight
     return out
 
 
@@ -278,40 +374,53 @@ class LossMixer:
         self.norms = {}
         self.momentum, self.gan_ramp = momentum, gan_ramp
         self.disc = self.d_opt = None
-        if 'gan' in self.weights:
+        if self.weights.get('gan', 0) > 0:
             self.disc = PatchDiscriminator().to(device)
             self.d_opt = torch.optim.Adam(self.disc.parameters(), lr=d_lr, betas=(0.0, 0.9))
 
-    def output_grad(self, inputs, pred, target, step):
-        """Gradient of the mixed loss w.r.t. the forecast (B, T, H, W) on [0, 1], plus per-term logs."""
+    def output_grad(self, inputs, pred, target, step, split=()):
+        """Gradient of the mixed loss w.r.t. the forecast (B, T, H, W) on [0, 1], plus per-term logs.
+        With `split` (term names), returns (gradient of the other terms, gradient of the split terms, logs), so the
+        caller can send the split terms' gradient into only part of the network."""
         p = pred.detach().float().requires_grad_(True)
         target = target.float()
-        grads, logs = {}, {}
-        for name in self.weights:
+        logs = {}
+        total = torch.zeros_like(p)
+        split_total = torch.zeros_like(p) if split else None
+        for name, weight in self.weights.items():
+            if weight == 0:
+                continue
             if name == 'gan':
-                loss = -self.disc(inputs, p).mean()
+                # The discriminator sees the same VIL range as evaluation, with an identity
+                # gradient through clipping so its signal can also correct out-of-range forecasts.
+                self.disc.eval().requires_grad_(False)
+                loss = -self.disc(inputs, p + (p.clamp(0, 1) - p).detach()).mean()
             else:
                 loss = LOSSES[name](p, target)
-            grads[name], = torch.autograd.grad(loss, p)
-            logs[name] = float(loss)
-        total = torch.zeros_like(p)
-        for name, g in grads.items():
+            g, = torch.autograd.grad(loss, p)
+            logs[name] = float(loss.detach())
             n = float(g.norm()) + 1e-12
             self.norms[name] = n if name not in self.norms else self.momentum * self.norms[name] + (1 - self.momentum) * n
             if name == self.anchor:
-                scale = self.weights[name]
+                scale = weight
             else:
-                scale = self.weights[name] * self.norms[self.anchor] / self.norms[name]
+                scale = weight * self.norms[self.anchor] / self.norms[name]
                 if name == 'gan':
                     scale *= min(1.0, step / max(1, self.gan_ramp))
-            total += scale * g
+            if name in split:
+                split_total += scale * g
+            else:
+                total += scale * g
+        if split:
+            return total.to(pred.dtype), split_total.to(pred.dtype), logs
         return total.to(pred.dtype), logs
 
     def disc_step(self, inputs, pred, target):
         if self.disc is None:
             return {}
+        self.disc.train().requires_grad_(True)
         real = self.disc(inputs, target.float())
-        fake = self.disc(inputs, pred.detach().float())
+        fake = self.disc(inputs, pred.detach().float().clamp(0, 1))
         loss = F.relu(1 - real).mean() + F.relu(1 + fake).mean()
         self.d_opt.zero_grad(set_to_none=True)
         loss.backward()
