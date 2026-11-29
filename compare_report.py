@@ -170,8 +170,8 @@ def main():
                                                              - out['methods'][key]['test']['small_power'][-1]))
                 d, lo, hi = stats.paired_difference(stats.load_counts(FRONTIER, best['key']), counts['test'][key], ev)
                 out['pairs'].append({'split': 'test', 'track': 3, 'a': best['key'], 'b': key, 'diff': d, 'low': lo,
-                                     'high': hi, 'question': f'{METHODS[key][0]} vs training-free texture at equal '
-                                                             f'fine-scale power (gain {best["gain"]:g}'
+                                     'high': hi, 'question': f'{METHODS[key][0]} vs the nearest-power training-free texture '
+                                                             f'({best["small_power"][-1]:.0%} power, gain {best["gain"]:g}'
                                                              f'{", quantile-mapped" if best["qmap"] else ""})'})
 
     COMPARE.mkdir(parents=True, exist_ok=True)

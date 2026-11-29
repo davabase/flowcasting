@@ -112,6 +112,30 @@ and `results/hint_val`. The hint queue uses frozen Earthformer forecasts from
 Use `evaluate.py --split val` for standalone validation and `--split test` for the
 official test set. When using `--limit`, supply a separate `--out` directory.
 
+## Comparing the three tracks
+
+The pretrained Earthformer was trained on SEVIR events before 2019, which includes 131 of the
+155 local validation events. Compare anything against it on the official test set, or on the
+24 validation events from 2019. `evaluate.py` saves hit, miss and false-alarm counts for every
+window, so `compare_report.py` can rescore any subset and resample whole storm events for 95%
+intervals without rerunning a model.
+
+```powershell
+python fit_qmap.py                       # per-lead quantile map for Earthformer, from 2019 cache rows
+bash experiments/controls.sh             # texture frontier, quantile map, batch-8 fine-tunes, 2019-only GAN
+python compare_report.py                 # results/compare/summary.md and summary.json
+python build_overview.py                 # report/overview.html: all three tracks on one page
+```
+
+`controls.sh` expects the study checkpoints to have been scored into `results/compare/val` and
+`results/compare/test` with `evaluate.py --out`. `frontier.py` scores Earthformer plus a constant
+gain times the advected radar detail (HintTex without training) and records, for each lead and
+wavelength, how well the advected radar and Earthformer still correlate with the observations.
+Model sources also accept `qmap:<table>|<base>` (quantile-mapped base) and `tex:<gain>|<base>`
+(base plus advected detail). `train.py --accum N` accumulates N micro-batches per optimizer step,
+and `--cache-periods 2019JanMay` restricts cached refiner training to forecasts Earthformer did
+not see during its own training.
+
 ## Pipeline
 
 ```powershell
