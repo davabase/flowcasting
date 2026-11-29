@@ -29,13 +29,22 @@ def source_record(source):
         return {'source': source}
     elif source.startswith('blend:'):
         return {'source': source, 'components': [source_record(part) for part in source[6:].split('|', 1)]}
+    elif source.startswith('qmap:'):
+        table, base = source[5:].split('|', 1)
+        return {'source': source, 'components': [_file_record(table), source_record(base)]}
+    elif source.startswith('tex:'):
+        return {'source': source, 'components': [source_record(source[4:].split('|', 1)[1])]}
     else:
         path = Path(checkpoint_options(source)[0])
+    return {'source': source, 'sha256': _file_record(path)['sha256']}
+
+
+def _file_record(path):
     digest = hashlib.sha256()
-    with path.open('rb') as weights:
+    with Path(path).open('rb') as weights:
         for block in iter(lambda: weights.read(1024 * 1024), b''):
             digest.update(block)
-    return {'source': source, 'sha256': digest.hexdigest()}
+    return {'source': str(path), 'sha256': digest.hexdigest()}
 
 
 def checkpoint_options(source):
@@ -69,6 +78,22 @@ class ScaleBlend(torch.nn.Module):
         return {'forecast': _lowpass(a) + b - _lowpass(b)}
 
 
+class TextureInjected(torch.nn.Module):
+    """base + gain x high-passed advected last observation (frontier.py): HintTex with a constant gain, no training."""
+
+    def __init__(self, base, gain, feather=10.0):
+        super().__init__()
+        self.base, self.gain, self.feather = base, gain, feather
+        self.config = {'arch': getattr(base, 'config', {}).get('arch', 'texture')}
+
+    def forward(self, x):
+        from . import hints as H
+        base = self.base(x)['forecast'].float()
+        with torch.autocast(x.device.type, enabled=False):
+            detail = H.texture_detail(H.compute(x.float()), self.feather)
+        return {'forecast': base + self.gain * detail}
+
+
 class OpticalFlowModel(torch.nn.Module):
     """Optical-flow extrapolation (flowcast.optical_flow, CPU) behind the model interface, for use in a ScaleBlend."""
 
@@ -91,6 +116,14 @@ def load_model(path, device='cuda', use_ema=True):
     if str(path).startswith('blend:'):          # 'blend:<large-scale source>|<small-scale source>'
         large, small = str(path)[6:].split('|')
         return ScaleBlend(load_model(large, device, use_ema), load_model(small, device, use_ema)).eval()
+    if str(path).startswith('tex:'):            # 'tex:<gain>|<base source>'
+        gain, base = str(path)[4:].split('|', 1)
+        return TextureInjected(load_model(base, device, use_ema), float(gain)).eval()
+    if str(path).startswith('qmap:'):           # 'qmap:<fit_qmap.py table>|<base source>'
+        from .calibration import QuantileMapped
+        table, base = str(path)[5:].split('|', 1)
+        with np.load(table) as knots:
+            return QuantileMapped(load_model(base, device, use_ema), knots['x'], knots['y']).to(device).eval()
     if str(path) == 'earthformer-pretrained':
         from .earthformer import load_pretrained
         return load_pretrained(device)[0]

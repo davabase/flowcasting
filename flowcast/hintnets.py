@@ -157,14 +157,7 @@ class HintTex(nn.Module):
             g = _lowpass(g, self.smooth)
         if self.corr_smooth > 0:
             c = _lowpass(c, self.corr_smooth)
-        detail = H.highpass(hints['texture'].float())
-        if self.feather > 0:
-            # The texture hint stops abruptly where its trajectories leave the domain (inflow edge); high-passed, that
-            # step becomes a thin line in the forecast. Fade the detail out over a band inside the covered area.
-            r = int(round(self.feather))
-            covered = (hints['valid'] > 0.99).float()
-            covered = -F.max_pool2d(-covered, 2 * r + 1, stride=1, padding=r)       # erode by r px
-            detail = detail * _lowpass(covered, max(1.0, self.feather / 3))
+        detail = H.texture_detail(hints, self.feather)
         textured = g * detail
         return base.float() + c + textured, {'gain': g, 'corr': c, 'detail': detail, 'textured': textured}
 

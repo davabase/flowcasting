@@ -104,3 +104,16 @@ def stack(hints, names=('motion', 'texture', 'valid', 'orientation')):
 def highpass(z, sigma=3.0):
     """Detail below ~16 km (the same split as the scale-split losses)."""
     return z - _lowpass(z, sigma)
+
+
+def texture_detail(hints, feather=0.0):
+    """High-passed texture hint. With feather > 0 (px), the detail fades out over a band inside the covered area:
+    the texture hint stops abruptly where its trajectories leave the domain, and high-passed, that step would
+    become a thin line in the forecast."""
+    detail = highpass(hints['texture'].float())
+    if feather > 0:
+        r = int(round(feather))
+        covered = (hints['valid'] > 0.99).float()
+        covered = -F.max_pool2d(-covered, 2 * r + 1, stride=1, padding=r)       # erode by r px
+        detail = detail * _lowpass(covered, max(1.0, feather / 3))
+    return detail
