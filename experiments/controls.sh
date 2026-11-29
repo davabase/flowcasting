@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Controls for the three study tracks (see report/audit.md, "Second audit"). Run from the repository root after
-# fit_qmap.py; one GPU job at a time. Scores go to results/compare/{val,test} and results/frontier/test.
+# fit_qmap.py; one GPU job at a time. Scores go to results/compare/{val,test} and results/frontier/{val,test}.
+# Steps 2 and 3 train new models and run only with TRAIN=1; the reported results did not use them.
 set -euo pipefail
 PY=${PY:-python}
 MODELS_VAL=results/compare/val
@@ -11,7 +12,9 @@ score() {   # name source
   $PY evaluate.py --split test --methods= --models "$1=$2" --out "$MODELS_TEST" --vram-gb 6
 }
 
-# 1. Training-free texture injection and quantile mapping on the official test set (one pass, all gains).
+# 1. Training-free texture injection and quantile mapping (one pass per split, all gains). The gain is chosen on
+#    validation (compare_report.py) and scored on the test set.
+$PY frontier.py --split val --out results/frontier/val
 $PY frontier.py --split test --out results/frontier/test
 score ef_qmap "qmap:results/calibration/ef_qmap.npz|earthformer-pretrained"
 # FlowCastNet never saw the validation events, so its map is fit on its validation forecasts (test scores only).
@@ -21,6 +24,8 @@ $PY evaluate.py --split test --methods= --models "fc_qmap=qmap:results/calibrati
 $PY sharpen_figures.py --out results/compare/figures --models "FlowCastNet=runs/flowcast/best.pt,Earthformer=earthformer-pretrained,\
 EF + focal Tversky=runs/audited_depth/sharp/ef_ftversky_deep/last.pt,EF + GAN refiner=runs/audited_depth/hint/ef_gan_nohint_deep/last.pt,\
 EF + HintTex=runs/audited_depth/hint/ef_hinttex_d_deep/last.pt,EF + advected texture=tex:1|earthformer-pretrained"
+
+[ "${TRAIN:-0}" = 1 ] || exit 0
 
 # 2. Track 2 with an Earthformer fine-tune that does not damage the control: the same 4,000 windows, learning rate
 #    and losses as the *_deep runs, but 8 windows per optimizer step instead of 1 (500 steps instead of 4,000).

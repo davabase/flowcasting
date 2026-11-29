@@ -2,7 +2,7 @@
 
 Writes results/compare/summary.md (tables, paired event-bootstrap intervals) and results/compare/summary.json (the data
 behind report/overview.html, see build_overview.py). CSI-M is pooled over windows, leads and thresholds as in
-flowcast/metrics.py; every interval resamples whole storm events.
+flowcast/metrics.py; every interval resamples whole SEVIR events.
 """
 import json
 import sys
@@ -184,7 +184,7 @@ def main():
 def markdown(out):
     lines = ['# Re-scored study checkpoints', '',
              'CSI-M pools hits, misses and false alarms over windows, leads and the six SEVIR thresholds. Brackets are '
-             '95% intervals from resampling storm events. Fine-scale power is the ratio of forecast to observed '
+             '95% intervals from resampling whole events. Fine-scale power is the ratio of forecast to observed '
              '4-16 km power at 60 minutes. "Val, EF-unseen" is the 24 validation events from 2019, after '
              "Earthformer's training period; the other 131 validation events were in Earthformer's training data.", '',
              '| Forecast | Test CSI-M | Val CSI-M | Val, EF-unseen | Test +60 min | Test CSI-219 | Test BIAS-219 | '

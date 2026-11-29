@@ -1,7 +1,7 @@
 """Pooled CSI-M from per-window contingency counts (evaluate.py per_sample_<key>.npz), on any subset of windows,
 with paired event-block bootstrap intervals.
 
-Windows from the same storm event are strongly correlated (three windows per event on both the official test set
+Windows from the same SEVIR event are strongly correlated (three windows per event on both the official test set
 and the local validation split), so the bootstrap resamples whole events.
 """
 from pathlib import Path

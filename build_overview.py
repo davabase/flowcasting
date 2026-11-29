@@ -109,7 +109,7 @@ def narrative(s):
                                   f"{d3(clean)} [{ci(clean)}]. Small gains add detail without costing skill.")
     text = {
         'lede': (f"Three ideas for turning 65 minutes of radar into a sharp, skilful 60-minute forecast, rescored on the "
-                 f"official SEVIR test set with intervals that resample whole storm events. Earthformer leads FlowCastNet by "
+                 f"official SEVIR test set with intervals that resample whole radar events. Earthformer leads FlowCastNet by "
                  f"{d3(gap, False)} CSI-M. Most of what focal Tversky adds is intensity recalibration, which a free quantile "
                  f"map reproduces. Optical-flow texture costs about {abs(hinttex['diff']):.2f} CSI-M when HintTex or the GAN "
                  f"adds it in full, but a small constant dose of it is both sharper and slightly more skilful than Earthformer."),
@@ -159,7 +159,7 @@ def narrative(s):
                           "windows from 155 local events. Val, EF-unseen: the 24 validation events from 2019, outside "
                           "Earthformer's training data. Fine power: forecast over observed 4–16 km power at 60 minutes."),
         'footer': ("Built by build_overview.py from results/compare/summary.json (compare_report.py). Checkpoint SHA-256 "
-                   "fingerprints are in results/compare/*/metrics.json. Intervals: 4,000 bootstrap draws over storm events."),
+                   "fingerprints are in results/compare/*/metrics.json. Intervals: 4,000 bootstrap draws over radar events."),
     }
     findings = [
         {'label': 'Earthformer lead', 'value': f"{d3(val_gap)} → {d3(gap)}",
