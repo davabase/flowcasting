@@ -118,7 +118,7 @@ def narrative(s):
                            "cannot place. The grey line adds advected radar detail to Earthformer with a constant gain from 0 to 1, "
                            "without any training; a trained sharpener has to sit above it to earn its cost."),
         'frontier_caption': (f"Persistence ({t('persistence')['csi_m']:.3f} CSI-M, {t('persistence')['small_power'][-1]:.0%} "
-                             f"fine-scale power) and optical flow ({t('optical_flow')['csi_m']:.3f}, "
+                             f"fine-scale power) and the original DIS optical flow ({t('optical_flow')['csi_m']:.3f}, "
                              f"{t('optical_flow')['small_power'][-1]:.0%}) sit far below this range. Fine-scale power counts any "
                              f"variance between 4 and 16 km, including artefacts, so a point far right is not automatically "
                              f"realistic. Hover a point for its numbers; the full table is below."),

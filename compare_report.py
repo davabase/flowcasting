@@ -18,7 +18,7 @@ FRONTIER = ROOT / 'results' / 'frontier' / 'test'
 # key: (label, track, group). Keys are evaluate.py per-sample keys; display names in metrics.json match them.
 METHODS = {
     'persistence': ('Persistence', 0, 'baseline'),
-    'optical_flow': ('Optical flow (DIS)', 0, 'baseline'),
+    'optical_flow': ('Optical flow (original DIS)', 0, 'baseline'),
     'fc_original': ('FlowCastNet', 1, 'model'),
     'ef_original': ('Earthformer (pretrained)', 1, 'model'),
     'ef_mse_deep': ('EF fine-tune: MSE', 2, 'batch 1'),
