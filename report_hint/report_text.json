@@ -1,0 +1,260 @@
+{
+ "text": {
+  "lede": "Optical flow provides observed echo motion and an estimate of where existing radar texture will move. In this exploratory study, the hints yielded a small CSI-M increase for FlowCastNet and little change for the GAN. HintTex transported texture through a dedicated output branch and reached {{ef_hinttex_d:SmallPow60:pct}} of observed fine-scale power at 60 minutes, with CSI-M {{ef_hinttex_d:CSI-M:.3f}} versus {{ef_original:CSI-M:.3f}} for Earthformer. The hinted flow-matching model had higher fine-scale power and lower CSI-M than its unhinted counterpart.",
+  "gan-text": "The hint channels are computed from the observed radar with OpenCV and PyTorch. The latest radar frame is advected with the estimated motion, and the coverage mask shows where that advection can draw on the observations.",
+  "hint-caption": "<strong>The hint channels for one test window.</strong> Motion: DIS optical flow over the last three frame pairs (arrows). Texture: the last observation carried along that motion for each lead time, with the motion smoothed first (12 km Gaussian) so the detail is translated instead of sheared into streaks. Inflow mask: where the carried texture would have come from outside the radar domain (black), so the network knows the hint is empty there, not dry. Orientation: the structure tensor of the last observation; hue is the direction of bands and lines, saturation how strongly oriented they are, brightness the local texture energy.",
+  "cases-text": "Two comparisons on the same four test windows as the loss study. <strong>Texture without a GAN</strong>: Earthformer, the previous best GAN refiner, the texture-transfer refiner (HintTex), two samples of the flow-matching generator, and Earthformer's large scales with the first sample's detail. <strong>Hints on and off</strong>: the GAN refiner and the flow-matching generator trained on the same cached data with and without hint channels, and FlowCastNet with and without hints. Rows are 15, 30 and 60 minutes ahead, plus a 128 km zoom on the strongest storm at 60 minutes (dashed box).",
+  "spec-text": "Each line divides forecast power by real-radar power at each wavelength, averaged over all 1,872 test windows; texture as rich as real radar sits on the 100% line. Power cannot tell real texture from artifacts: the first HintTex reached {{ef_hinttex:SmallPow60:pct}} of real power at 60 minutes largely by drawing a dot grid (dotted line). The final HintTex reaches {{ef_hinttex_d:SmallPow60:pct}}, with fewer visible spots in the featured cases. The chips switch to 15 and 30 minutes.",
+  "trade-text": "Each dot is one run: right means more fine detail, up means more skill. Arrows go from Earthformer to its refined versions. Pixel-exact CSI-M punishes a sharp feature that is slightly misplaced twice, which is why every sharp forecast loses some of it while the neighbourhood scores (16 km CSI, FSS) hold or rise. A single generative sample pays most, because it commits to one plausible future; the mean of four samples or a lower noise temperature buys skill back by giving up detail.",
+  "table-text": "Bold marks the best model value in each column (baselines excluded); highlighted rows are featured above. The previous study's best GAN refiner and its no-training texture blend are repeated for reference. All refiners keep Earthformer frozen; the paired refiner runs drew from the same cache. The historical logs do not establish identical training draws. The HintTex rows are the five versions in the order we found and fixed their artifacts. Generative rows are one sample per test window unless marked.",
+  "losses-text": "Each row is one experiment, with the computer-vision idea it borrows. The hint channels were tested three ways: as extra inputs to an end-to-end network, as extra inputs to a GAN refiner, and built into the output of a deterministic refiner; a flow-matching generator replaced the GAN."
+ },
+ "case_labels": [
+  "Aug 30 · storm line",
+  "Aug 8 · scattered cells",
+  "Sep 28 · rain band",
+  "Nov 28 · light rain"
+ ],
+ "copy": [
+  [
+   "results/hint/figures/hints.png",
+   "figures/hints.png"
+  ]
+ ],
+ "lists": {
+  "gan-list": [
+   "<strong>Motion (2 channels):</strong> per-pixel displacement from OpenCV's DIS optical flow, the same motion the optical-flow baseline uses.",
+   "<strong>Texture (12 channels):</strong> the last observed frame advected for each of the 12 lead times by semi-Lagrangian steps on the GPU through the smoothed motion field. It is real radar detail, in roughly the right place.",
+   "<strong>Valid coverage (12 channels):</strong> the bilinear coverage of each trajectory endpoint inside the radar domain.",
+   "<strong>Orientation (3 channels):</strong> structure-tensor orientation (cos 2θ, sin 2θ) weighted by coherence, plus log texture energy: the per-pixel orientation of bands and lines.",
+   "<strong>Uses:</strong> added as input channels to FlowCastNet and the generative refiners, or transported through a dedicated texture branch in HintTex."
+  ],
+  "takeaways": [
+   "<strong>Small changes from input hints.</strong> FlowCastNet CSI-M went from {{fc_ftversky:CSI-M:.3f}} to {{fc_hint:CSI-M:.3f}}. The two GANs scored {{ef_gan_nohint:CSI-M:.3f}} and {{ef_gan_hint:CSI-M:.3f}} and both produced hatching in the shown cases.",
+   "<strong>HintTex restores fine-scale power through transported radar texture.</strong> It reached {{ef_hinttex_d:SmallPow60:pct}} of observed fine-scale power at 60 minutes and FSS {{ef_hinttex_d:FSS133@17km:.3f}}. The correction branch can also affect fine-scale power.",
+   "<strong>Flow matching gives the most natural texture.</strong> Trained with a plain regression loss on velocities, no discriminator, its samples look like real radar at 60 minutes: discrete cells with cores, irregular edges, no repeated pattern, and two samples differ. One sample keeps {{ef_hintdiff:SmallPow60:pct}} of real fine detail with an unbiased rain area ({{ef_hintdiff:BIAS-133:.2f}}) but scores lower on pixel CSI ({{ef_hintdiff:CSI-M:.3f}}), as any single sample of an honest generative model does an hour ahead.",
+   "<strong>Hints help the generator where they should.</strong> With hints, the flow-matching samples copy the observed cells at 15-30 minutes and keep a third more real detail at every lead (60 min: {{ef_diff_nohint:SmallPow60:pct}} → {{ef_hintdiff:SmallPow60:pct}}), at equal neighbourhood skill (FSS {{ef_diff_nohint:FSS133@17km:.3f}} vs {{ef_hintdiff:FSS133@17km:.3f}}) and slightly lower pixel skill.",
+   "<strong>Earthformer with generated detail.</strong> The scale blend reached CSI-M {{blend_diff:CSI-M:.3f}}, FSS {{blend_diff:FSS133@17km:.3f}}, and MSE {{blend_diff:MSE(1e-3):.2f}} in the historical test run.",
+   "<strong>A network will cheat a texture loss with any channel it can.</strong> HintTex's smooth correction map drew an 8 km dot grid wherever the texture hint was empty, moved to 12-16 km spots when low-passed at 4 km, and to ~20 km spots at 8 km by raising its raw amplitude. Only routing the texture loss into the texture term alone stopped it. The power spectrum rated the cheating versions highest ({{ef_hinttex:SmallPow60:pct}}, {{ef_hinttex_s:SmallPow60:pct}}).",
+   "<strong>The local oriented-energy loss is a usable non-adversarial texture loss</strong>, once it cannot be gamed. Quadrature Gabor energy at 4, 8 and 16 km and four orientations, pooled locally: a 3 km shift costs 0.10, blurring 0.67, fake stripes 0.71 (MSE ranks the same three 3.0, 0.9, 1.5). Computed by FFT it adds about 0.1 s per batch."
+  ],
+  "limits": [
+   "HintTex amplifies real texture by up to 2× where the texture loss asks for more detail, including the slight shearing advection leaves in the hint: fine streaks are visible at 30-60 minutes. Capping the gain at 1 is the obvious next step.",
+   "One training length per method and one hint configuration (12 km motion smoothing). GAN refiners saw 12,000 windows, HintTex 24,000, flow matching 100,000.",
+   "Refiners were trained on Earthformer forecasts of January-May 2019 (its validation period, never used for its weights) plus June-December 2018 (part of its training data, where it is slightly better than on new data).",
+   "Generative rows are one sample per window (plus one 4-member mean). Probabilistic scores (CRPS, spread-skill) were not computed.",
+   "HintTex stays smooth where rain flows in across the domain edge or grows from nothing: the texture hint has nothing to offer there.",
+   "The test set informed HintTex changes and the choice of featured variants. These comparisons are exploratory, and uncertainty across runs was not measured."
+  ]
+ },
+ "losses": [
+  {
+   "name": "Hint channels as inputs",
+   "family": "run-time hints",
+   "origin": "CorridorKey's alpha hint (Corridor Digital, 2026); DIS optical flow (Kroeger et al. 2016); the structure tensor.",
+   "what": "Optical-flow motion, advected texture, inflow mask and orientation appended to FlowCastNet's input, with zero-initialised weights.",
+   "verdict": "Small gain",
+   "verdict_kind": "flat",
+   "result": "Historical CSI-M went from {{fc_ftversky:CSI-M:.3f}} to {{fc_hint:CSI-M:.3f}}, with similar fine-scale power. These were single runs."
+  },
+  {
+   "name": "Hints for the GAN refiner",
+   "family": "run-time hints + adversarial",
+   "origin": "As above, added to the loss study's Tversky-aware GAN refiner.",
+   "what": "The same noise-conditioned GAN, given the hint channels next to the last four observations.",
+   "verdict": "No change",
+   "verdict_kind": "flat",
+   "result": "Same cached data, without vs with hints: CSI-M {{ef_gan_nohint:CSI-M:.3f}} vs {{ef_gan_hint:CSI-M:.3f}}, FSS {{ef_gan_nohint:FSS133@17km:.3f}} vs {{ef_gan_hint:FSS133@17km:.3f}}, detail {{ef_gan_nohint:SmallPow60:pct}} vs {{ef_gan_hint:SmallPow60:pct}}. Both still draw blotches or hatching."
+  },
+  {
+   "name": "Texture transfer (HintTex)",
+   "family": "guided output",
+   "origin": "Deep Guided Filter (Wu et al. 2018), HDRNet bilateral grids (Gharbi et al. 2017): a network predicts smooth coefficients, a full-resolution guide supplies the detail.",
+   "what": "Earthformer plus a smooth correction and reweighted high-pass texture advected from the observed radar. Texture fades near the inflow edge.",
+   "verdict": "More fine-scale power",
+   "verdict_kind": "good",
+   "result": "CSI-M {{ef_original:CSI-M:.3f}} → {{ef_hinttex_d:CSI-M:.3f}}, FSS {{ef_original:FSS133@17km:.3f}} → {{ef_hinttex_d:FSS133@17km:.3f}}, 16 km CSI {{ef_original:CSI-M-pool16:.3f}} → {{ef_hinttex_d:CSI-M-pool16:.3f}}, detail {{ef_original:SmallPow60:pct}} → {{ef_hinttex_d:SmallPow60:pct}}, MSE {{ef_hinttex_d:MSE(1e-3):.2f}}, area bias {{ef_hinttex_d:BIAS-133:.2f}}."
+  },
+  {
+   "name": "Local oriented-energy loss",
+   "family": "texture statistics",
+   "origin": "Steerable-pyramid texture statistics (Portilla & Simoncelli 2000); quadrature-pair energy models of early vision.",
+   "what": "L1 between local amplitude maps of quadrature Gabor filters (4 orientations × 4, 8, 16 km), Gaussian-pooled. Phase-free inside the pooling window, so slightly displaced detail is not double-penalised, but orientation and location still count.",
+   "verdict": "Works, can be gamed",
+   "verdict_kind": "good",
+   "result": "Drives HintTex's texture gain. The first three versions gamed it through the correction map ({{ef_hinttex:SmallPow60:pct}}, {{ef_hinttex_s:SmallPow60:pct}} and {{ef_hinttex_c:SmallPow60:pct}} of apparent detail, partly dots and spots)."
+  },
+  {
+   "name": "Gradient routing",
+   "family": "training trick (our fix)",
+   "origin": "Stop-gradient / per-branch loss routing.",
+   "what": "The oriented-energy gradient enters through the gain times the advected texture. The correction head receives its direct gradients from the storm-scale anchor and focal Tversky.",
+   "verdict": "Fewer visible spots",
+   "verdict_kind": "good",
+   "result": "The displayed examples show fewer spots. Fine-scale power moved from {{ef_hinttex_cf:SmallPow60:pct}} to {{ef_hinttex_d:SmallPow60:pct}}."
+  },
+  {
+   "name": "Flow-matching refiner",
+   "family": "generative, non-adversarial",
+   "origin": "Rectified flow / flow matching (Liu et al. 2022; Lipman et al. 2023); residual diffusion for weather (CorrDiff, Mardani et al. 2024; CasCast, Gong et al. 2024).",
+   "what": "A 22 M-parameter U-Net learns the velocity field that carries Gaussian noise to the residual truth − Earthformer, conditioned on Earthformer, the last observations and the hints. 16 Euler steps per forecast; plain MSE on velocities, no discriminator.",
+   "verdict": "Most natural texture",
+   "verdict_kind": "good",
+   "result": "One sample: detail {{ef_hintdiff:SmallPow60:pct}}, area bias {{ef_hintdiff:BIAS-133:.2f}}, CSI-M {{ef_hintdiff:CSI-M:.3f}}, FSS {{ef_hintdiff:FSS133@17km:.3f}}. Without hints: detail {{ef_diff_nohint:SmallPow60:pct}}, CSI-M {{ef_diff_nohint:CSI-M:.3f}}."
+  },
+  {
+   "name": "Sampling knobs",
+   "family": "inference only",
+   "origin": "Temperature sampling; ensemble mean.",
+   "what": "Shrinking the starting noise (temperature 0.7) or averaging 4 samples moves the forecast towards the conditional mean.",
+   "verdict": "Skill for detail",
+   "verdict_kind": "flat",
+   "result": "Temperature 0.7: CSI-M {{ef_hintdiff_t07:CSI-M:.3f}}, detail {{ef_hintdiff_t07:SmallPow60:pct}}. Mean of 4: CSI-M {{ef_hintdiff_ens4:CSI-M:.3f}}, MSE {{ef_hintdiff_ens4:MSE(1e-3):.2f}}, detail {{ef_hintdiff_ens4:SmallPow60:pct}}. Neither reaches Earthformer's {{ef_original:CSI-M:.3f}}."
+  },
+  {
+   "name": "Scale split with generated detail",
+   "family": "no training",
+   "origin": "Scale decomposition of blended nowcasting systems; the loss study's texture blend.",
+   "what": "Earthformer above ~16 km plus the flow-matching sample's detail below, instead of optical-flow-advected radar.",
+   "verdict": "Best compromise",
+   "verdict_kind": "good",
+   "result": "CSI-M {{blend_diff:CSI-M:.3f}}, FSS {{blend_diff:FSS133@17km:.3f}}, MSE {{blend_diff:MSE(1e-3):.2f}} (lowest of any sharpened forecast), detail {{blend_diff:SmallPow60:pct}}, area bias {{blend_diff:BIAS-133:.2f}}."
+  }
+ ],
+ "repro": "# Rebuild this historical report from the saved test results and figures.\npython build_sharp_report.py --study hint\n\n# Run the corrected study on the local validation split.\npython hint_queue.py",
+ "footer": "Exploratory hint results from the official SEVIR nowcast test set (1,872 windows). The current study queue scores local validation windows.",
+ "highlight": {
+  "spectrum": [
+   [
+    "Optical flow",
+    "Optical flow",
+    "solid"
+   ],
+   [
+    "ef_original",
+    "Earthformer",
+    "dashed"
+   ],
+   [
+    "ef_tvtv_refine",
+    "Earthformer + Tversky GAN (previous best)",
+    "dotted"
+   ],
+   [
+    "ef_hinttex",
+    "HintTex v1 (dot grid)",
+    "dotted"
+   ],
+   [
+    "ef_hinttex_d",
+    "Earthformer + HintTex",
+    "solid"
+   ],
+   [
+    "ef_hintdiff",
+    "Earthformer + flow matching + hints",
+    "solid"
+   ],
+   [
+    "blend_diff",
+    "Earthformer + generated texture",
+    "solid"
+   ]
+  ],
+  "arrows": [
+   [
+    "ef_original",
+    "ef_hinttex_d",
+    "--s4"
+   ],
+   [
+    "ef_original",
+    "ef_hintdiff",
+    "--s4"
+   ],
+   [
+    "ef_original",
+    "blend_diff",
+    "--s5"
+   ],
+   [
+    "ef_original",
+    "ef_tvtv_refine",
+    "--ref"
+   ]
+  ],
+  "picks": [
+   "ef_hinttex_d",
+   "ef_hintdiff",
+   "blend_diff",
+   "ef_tvtv_refine",
+   "fc_hint",
+   "ef_original",
+   "fc_original",
+   "Optical flow"
+  ],
+  "facts": [
+   [
+    "Earthformer + HintTex",
+    "ef_original",
+    "ef_hinttex_d",
+    [
+     "CSI-M",
+     "FSS133@17km",
+     "CSI-M-pool16"
+    ]
+   ],
+   [
+    "Earthformer + flow matching",
+    "ef_original",
+    "ef_hintdiff",
+    [
+     "CSI-M",
+     "FSS133@17km"
+    ]
+   ],
+   [
+    "Earthformer + generated texture",
+    "ef_original",
+    "blend_diff",
+    [
+     "CSI-M",
+     "FSS133@17km"
+    ]
+   ],
+   [
+    "Previous best: Tversky GAN",
+    "ef_original",
+    "ef_tvtv_refine",
+    [
+     "CSI-M",
+     "FSS133@17km"
+    ]
+   ]
+  ]
+ },
+ "figsets": [
+  {
+   "key": "texture",
+   "label": "Texture without a GAN",
+   "dir": "results/hint/figures/texture",
+   "captions": [
+    "<strong>A curved line of intense cells.</strong> At 60 minutes the previous GAN draws regular stripes across the line (zoom) and a lattice in the rain area. HintTex carries real texture along the line with no lattice, though slightly streaky. The two flow-matching samples break the line into discrete cells with red cores, as observed, and differ from each other; Earthformer + generated texture keeps the smooth band with natural speckle.",
+    "<strong>Scattered convective cells.</strong> The previous GAN fills the 60-minute field with diagonal waves. HintTex copies the observed cells well at 15 minutes but amplifies advection streaks on the right at 30-60 minutes. The flow-matching samples look like scattered convection with cores at every lead.",
+    "<strong>A broad rain band.</strong> Every sharpened forecast keeps the band. HintTex fades its texture out near the inflow edge (top left at 60 minutes) instead of drawing a line there. Flow-matching sample B puts heavier cores in the zoom than observed: one of many plausible futures, not the mean.",
+    "<strong>Light, widespread rain with one small heavier patch</strong> (zoom). The previous GAN leaves a faint dotted lattice in the light rain; HintTex shows real light-rain texture with no pattern; the flow-matching samples are the closest in character to the observation. All miss the heavier patch at 60 minutes."
+   ]
+  },
+  {
+   "key": "ablation",
+   "label": "Hints on and off",
+   "dir": "results/hint/figures/ablation",
+   "captions": [
+    "<strong>A curved line of intense cells.</strong> With hints, the GAN draws diagonal hatching at 15 minutes; without, blotches at 60. The flow-matching generator looks natural either way, with more observed detail at 15 minutes when given hints. FlowCastNet with and without hints are almost indistinguishable.",
+    "<strong>Scattered convective cells.</strong> The clearest hint effect: at 15 and 30 minutes the hinted generator reproduces the observed cells in place, while the unhinted one draws softer invented blobs. The two GANs and the two FlowCastNets barely differ.",
+    "<strong>A broad rain band.</strong> Same pattern: hints add real detail to the generator's early leads; the GAN and FlowCastNet pairs look alike.",
+    "<strong>Light, widespread rain.</strong> All pairs differ little; the generators give the most natural light-rain texture."
+   ]
+  }
+ ]
+}

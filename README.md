@@ -1,19 +1,130 @@
-# FlowCast: classical, CUDA and learned radar forecasts
+# FlowCast: Optical Flow + Machine Learning for Radar Nowcasting
 
-Compare classical optical flow, a native CUDA implementation, and machine learning on the same storms.
-Given 13 radar observations, each method predicts the next 12 frames: a one-hour forecast.
+Predicts the next **60 minutes** of weather radar from the last **65 minutes** on the SEVIR benchmark
+([Veillette et al., NeurIPS 2020](https://github.com/MIT-AI-Accelerator/neurips-2020-sevir)).
+We built a GPU-accelerated **optical-flow** forecaster and **machine-learning** models, diagnosed where each
+one fails, and found that our best forecasts come from **merging the two**.
 
-**Classical motion estimation · GPU acceleration · FlowCastNet learned forecasts · 1,872 test windows**
+| Best accuracy | Best neighbourhood skill | Native CUDA optical flow | Evaluated on |
+| :---: | :---: | :---: | :---: |
+| **0.4500 CSI-M**<br>+0.0035 over Earthformer, no network training | **0.8289 FSS-133**<br>60% of real fine detail (Earthformer: 0.8%) | **44× lower latency**<br>9.3 ms vs 410 ms · 8.4× throughput | **1,872 test forecasts**<br>624 radar events, Jun–Nov 2019 |
 
-![Storm comparison in two rows: ground truth and FlowCastNet above CPU and CUDA optical flow](report/assets/method_comparison_storm_a.gif)
+![Observed radar, optical flow, Earthformer and the merged forecast for the same storm](report/assets/hybrid_storm_a.gif)
 
-*Top: ground truth and FlowCastNet. Bottom: classical CPU optical flow and native CUDA optical flow.
-All four panels use the same observations and forecast times. Observations play first, followed by the next hour of forecasts.*
+*Storm A (30 Aug 2019): 65 min observed → 60 min forecast. **Optical flow** stays sharp but drifts off target.
+**Earthformer (ML)** tracks where the storm goes but blurs its detail. **Merged (Earthformer + HintTex)**, our most
+realistic merge, keeps the ML layout and adds real optical-flow detail on top.*
 
-[CPU/CUDA report](report/optical_flow_cuda.md) · [Model results](report/model_comparison.md) ·
-[How FlowCastNet works](#how-flowcastnet-builds-a-forecast) · [Reproduce the report](#reproduce-the-report)
+[Why merge](#why-merge) · [What we built](#what-we-built) · [Results](#results) · [Key findings](#key-findings) ·
+[CPU vs CUDA](#cpu-vs-cuda-optical-flow) · [What's next](#whats-next) · [Metrics](#metrics) · [Run it](#run-it)
 
-## CPU vs CUDA optical flow results
+---
+
+## Why merge
+
+| | Optical flow (classical, no training) | Machine learning |
+|---|---|---|
+| **How it works** | Extrapolate the latest radar frame along measured pixel motion | Learn 60-min storm evolution from past SEVIR events (5,146 for our FlowCastNet) |
+| **Strength** | Keeps real radar sharpness; best on small cells in the first 15 min | Captures position, growth and decay of large systems over the whole hour |
+| **Weakness** | Cells die and re-form past ~30 min, so crisp detail lands in the wrong place | Averages uncertain futures into a blur (0.8–5.6% of real fine detail at 60 min) |
+| **Test CSI-M** | 0.3835 | 0.3878 (FlowCastNet, ours) · 0.4465 (Earthformer, pretrained) |
+
+![Correlation with the observed radar by lead time, for small cells, cells and storm systems](report/assets/who_knows_what.png)
+
+*Optical flow (orange) beats ML on small cells at short leads; ML (blue) wins on large systems and longer
+leads. Merging keeps ML for the big picture and adds optical-flow detail on top.*
+
+---
+
+## What we built
+
+1. **Optical flow: CPU and native CUDA.**
+   OpenCV DIS motion ([Kroeger et al., ECCV 2016](https://arxiv.org/abs/1603.03590)) over 10-, 15- and
+   30-minute gaps, weighted by reliability, then semi-Lagrangian advection of the latest frame with damped
+   growth/decay and multiscale detail. No training. Our [native CUDA port](flowcasting_cuda/README.md)
+   matches CPU accuracy with **44× lower latency** and **8.4× higher throughput**; see
+   [CPU vs CUDA optical flow](#cpu-vs-cuda-optical-flow).
+
+2. **Machine learning: FlowCastNet and Earthformer.**
+   - **FlowCastNet (ours):** a ConvNeXt U-Net trained from scratch on 5,146 SEVIR events. It predicts a
+     motion field that moves the last frame, plus a growth/decay correction.
+   - **Earthformer (baseline):** a pretrained space-time transformer
+     ([Gao et al., NeurIPS 2022](https://arxiv.org/abs/2207.05833)).
+   - **Sharpening losses:** to fight MSE blur we fine-tuned both models with **focal Tversky**
+     ([Abraham & Khan, ISBI 2019](https://arxiv.org/abs/1810.07842); rewards
+     overlap with storm areas at every intensity and penalizes missed storms more than false alarms), and
+     Earthformer also with a **GAN** loss. A free **quantile map** is the control for both.
+
+   ![FlowCastNet forecast decomposition: observed radar and motion, advection, growth/decay residual, final prediction and ground truth](report/assets/flowcastnet_anatomy.png)
+
+3. **Three ways to merge optical flow and ML.**
+   - **Input hints:** optical-flow motion, advected radar and orientation maps as extra input channels for FlowCastNet.
+   - **HintTex (learned merge):** a small network on top of frozen Earthformer that learns, region by region,
+     how much advected radar detail to add. A GAN refiner on the same base is the comparison.
+   - **Fixed-dose merge (no training):** Earthformer plus a validation-chosen fraction of the advected
+     radar's fine detail (scales below ~16 km).
+
+---
+
+## Results
+
+Scored on the **official SEVIR test set**: 1,872 forecasts from 624 radar events (June–November 2019) that
+no model trained on. Brackets are 95% intervals from 4,000 bootstrap draws that resample whole events.
+
+![Accuracy against fine detail for every forecast](report/assets/skill_vs_detail.png)
+
+| Forecast | Type | CSI-M ↑ | 60-min CSI-M ↑ | FSS-133 (17 km) ↑ | Fine detail (60 min) |
+|---|---|---:|---:|---:|---:|
+| Persistence (repeat the last frame) | baseline | 0.2654 | 0.1707 | 0.6045 | 110% |
+| Optical flow (CPU; CUDA matches) | optical flow | 0.3835 | 0.2546 | 0.7713 | 88% |
+| FlowCastNet (ours) | ML | 0.3878 | 0.2450 | 0.7749 | 5.6% |
+| FlowCastNet + focal Tversky | ML | 0.4189 | 0.2704 | 0.7787 | 5.1% |
+| FlowCastNet + focal Tversky + optical-flow hints | merged | 0.4204 | 0.2731 | 0.7798 | 5.0% |
+| Earthformer (pretrained) | ML | 0.4465 | 0.3099 | 0.8056 | 0.8% |
+| Earthformer + focal Tversky | ML | 0.4424 | 0.2880 | 0.7996 | 1.5% |
+| Earthformer + quantile map (no training) | ML | 0.4482 | **0.3363** | 0.8022 | 1.4% |
+| Earthformer + GAN refiner | merged | 0.4363 | 0.3186 | 0.8139 | 48% |
+| **Earthformer + HintTex** | **merged** | 0.4358 | 0.3064 | **0.8289** | 60% |
+| Earthformer + 0.25 × optical-flow detail (no training) | merged | 0.4490 | 0.3094 | 0.8098 | 4.4% |
+| **Earthformer + quantile map + 0.25 × optical-flow detail** | **merged** | **0.4500** | 0.3357 | 0.8052 | 5.0% |
+
+---
+
+## Key findings
+
+**What worked**
+
+- **Merging beats the strongest single model.** Adding 0.25 × the advected radar detail to Earthformer,
+  with no training, gives **+0.0025 CSI-M** [+0.0020, +0.0031] and 5× more fine detail. With a free
+  quantile map it reaches **0.4500**, the best score in the study (+0.0035 [+0.0016, +0.0053] over Earthformer).
+- **HintTex gives the most realistic forecasts.** It restores **60%** of real fine detail (Earthformer: 0.8%),
+  has the best neighbourhood skill (**FSS 0.806 → 0.829**), and beats the fixed-dose merge at about the
+  same sharpness by **+0.0035** [+0.0024, +0.0046]. Full-strength detail still costs 0.011 pixel-wise CSI-M,
+  because small cells have moved on by 60 minutes.
+- **Focal Tversky and hints lift FlowCastNet.** The focal Tversky fine-tune adds **+0.031 CSI-M**; about 78%
+  of that is intensity recalibration that a free quantile map also gives (+0.024), and the remaining
+  **+0.0069** [+0.0052, +0.0089] comes from the fine-tune itself. Optical-flow hints add a small,
+  seed-consistent **+0.0016** [+0.0011, +0.0020].
+
+**What didn't, and how the audit caught it**
+
+- **Fine-tuning Earthformer didn't beat it.** Our batch-1 MSE fine-tune lowered CSI-M by 0.034; focal
+  Tversky recovered to 0.4424, still below the untouched model, and the GAN loss added nothing (−0.0002).
+- **Radar-derived hints add little to deep models.** As GAN-refiner inputs they cost 0.0011, because the
+  network already sees the radar frames the hints are computed from.
+- **A validation leak, caught and fixed.** Earthformer's pretraining included 131 of our 155 validation
+  events, which inflated its lead over FlowCastNet from **+0.059** [+0.055, +0.063] to +0.088. Every result
+  above therefore comes from the test set. Earthformer's lead also reflects its far larger pretraining
+  compute, and FlowCastNet is slightly ahead at +5 minutes.
+- **How much to trust small differences.** The texture dose was chosen on validation (all 155 events). Choosing
+  it on only the 24 clean 2019 validation events picks 0.5 instead of 0.25, which gives +0.0008
+  [−0.0001, +0.0018]; neither dose hurt. The other recipes come from earlier exploratory rounds that also
+  looked at test scores, so treat differences of a few thousandths between them with care. Full details in
+  [report/audit.md](report/audit.md#second-audit-29-november-2026).
+
+---
+
+## CPU vs CUDA optical flow
 
 The native CUDA implementation moves motion estimation, confidence weighting, history alignment,
 growth/decay, filtering and advection onto the GPU. The CPU version uses Python, NumPy and OpenCV DIS.
@@ -32,7 +143,6 @@ Both use the selected multi-gap settings and were evaluated on the same **1,872 
 CUDA gives **44.3× lower single-window latency** and **8.4× higher batch throughput** on the measured
 machine: RTX 5060 Ti, Intel Core i9-12900K, Windows, CUDA 13.1, OpenCV 5.0.0 (November 18, 2026).
 
-
 <details>
 <summary>Timing protocol and hardware</summary>
 
@@ -50,205 +160,172 @@ slightly lower and MSE slightly lower in this run; these are point estimates wit
 See [the measured comparison](report/optical_flow_cuda.md) for output differences and timing details,
 and [the CUDA guide](flowcasting_cuda/README.md) for build and benchmark commands.
 
-## Storm forecasts
+---
 
-Each animation shows 65 minutes of observed radar followed by 60 minutes of forecasts, alongside
-what the radar actually recorded. Panels compare ground truth, Earthformer, fine-tuned Earthformer,
-FlowCastNet, CPU optical flow, CUDA optical flow, and pySTEPS LK. Colors show encoded VIL;
-the strongest echoes are red. The comparisons wrap into three columns so each storm stays large enough to inspect.
+## What's next
 
-**Storm A · August 30, 2019 · test window #302**
+- **Lead- and scale-dependent texture gain:** fade the optical-flow detail with lead time and wavelength,
+  following the measured correlation curves, instead of a fixed 0.25 dose.
+- **Hints with genuinely new signal:** SEVIR's **GOES infrared** (cooling cloud tops) and **GLM lightning**
+  (lightning jumps) often change *before* storms intensify on radar, which radar-derived hints cannot see.
+- **Leak-free selection split:** tune anything involving pretrained models only on events after
+  1 January 2019, outside Earthformer's training data.
 
-![Storm A: observed radar and forecasts from the neural models, CPU optical flow, CUDA optical flow and pySTEPS](report/assets/storm_a.gif)
+---
+
+## Metrics
 
 <details>
-<summary>More storm comparisons: Storm B, Storm C, and a moderate event</summary>
+<summary>Metric definitions (VIL, vertically integrated liquid, encoded 0–255; higher means a heavier storm)</summary>
 
-**Storm B · August 8, 2019 · test window #1852**
-
-![Storm B: ground truth and forecasts from all comparison methods](report/assets/storm_b.gif)
-
-**Storm C · September 28, 2019 · test window #908**
-
-![Storm C: ground truth and forecasts from all comparison methods](report/assets/storm_c.gif)
-
-**Moderate event · November 28, 2019 · test window #1591**
-
-![Moderate event: ground truth and forecasts from all comparison methods](report/assets/storm_moderate.gif)
+| Metric | What it measures | Better |
+|---|---|---|
+| **CSI-M** | Pixel overlap, Hits / (Hits + Misses + False alarms), counted over all test forecasts and averaged over six VIL thresholds (16, 74, 133, 160, 181, 219). The standard SEVIR score. | Higher |
+| **60-min CSI-M** | The same score on the final (+60 min) forecast frame only. | Higher |
+| **FSS-133 (17 km)** | Fractions Skill Score ([Roberts & Lean, 2008](https://doi.org/10.1175/2007MWR2123.1)) for heavy rain (VIL ≥ 133) in a 17 × 17 km window, so a storm a few km off is not counted as a total miss. | Higher |
+| **Fine detail** | 4–16 km spectral power at 60 min as a share of observed radar (~1% is a blur, 100% looks like radar). It also counts artefacts, so read it with CSI-M. | ~100% |
+| **Frequency bias** | Forecast storm area over observed storm area above a threshold. MSE-trained models fall far below 1 on severe cores. | 1.0 |
+| **Quantile map** | Not a metric but a control: a zero-training, per-lead-time remapping of forecast intensities to match real radar. It cannot move storms, so it isolates recalibration from spatial skill. | — |
 
 </details>
 
-The three strongest cases were selected by ground-truth heavy-echo coverage, with distinct events;
-the moderate case was sampled at random. Selection does not depend on which predictor wins.
+<details>
+<summary>More visuals: all methods on four test storms</summary>
 
-## How FlowCastNet builds a forecast
+Each animation shows 65 minutes of observed radar followed by 60 minutes of forecasts from Earthformer,
+fine-tuned Earthformer, FlowCastNet, CPU and CUDA optical flow, and pySTEPS LK. The three strongest cases
+were selected by observed heavy-echo coverage, with distinct events; the moderate case was sampled at random.
 
-FlowCastNet learns a displacement field that moves the last observation forward, plus an intensity
-residual for storm growth and decay. This example shows the last observation with learned motion
-arrows, the advected field at 60 minutes, the residual, the final forecast and the ground truth.
-Storm intensity uses the same palette as the animations; the residual uses a separate blue/red scale
-for negative/positive changes.
+**Storm A · August 30, 2019 · test window #302**
 
-![FlowCastNet forecast decomposition: observed radar and motion, advection, growth/decay residual, final prediction and ground truth](report/assets/flowcastnet_anatomy.png)
+![Storm A: observed radar and forecasts from all methods](report/assets/storm_a.gif)
 
-The model is a ConvNeXt U-Net with a displacement head and an intensity-residual head. Both heads
-start at zero, so its initial forecast repeats the last observation. See [model results](report/model_comparison.md)
-for the full neural-model comparison. Generate the interactive report locally with `python build_report.py`
-after evaluation and figure generation; open `results/report/index.html` for storm selectors and key-frame views.
+**Storm B · August 8, 2019 · test window #1852**
 
-## Reproduce the report
+![Storm B: observed radar and forecasts from all methods](report/assets/storm_b.gif)
 
-With the SEVIR data, trained checkpoints and [native CUDA library](flowcasting_cuda/README.md) available:
+**Storm C · September 28, 2019 · test window #908**
 
-```powershell
-.\.venv\Scripts\python.exe make_figures.py --cuda --readme-assets --models "Earthformer=earthformer-pretrained,Earthformer FT=runs/earthformer_ft/best.pt,FlowCastNet=runs/flowcast/best.pt"
-.\.venv\Scripts\python.exe build_report.py
-```
+![Storm C: observed radar and forecasts from all methods](report/assets/storm_c.gif)
 
-Open `results/report/index.html` for the interactive report. `--readme-assets` also refreshes the larger,
-three-column animations and illustrations in `report/assets/`. To recompute CPU/CUDA scores and timings,
-run `python benchmark_optical_flow_cuda.py` before rebuilding the report. Setup, evaluation and training
-details follow below.
+**Moderate event · November 28, 2019 · test window #1591**
 
-## Pysteps optical flow comparison
+![Moderate event: observed radar and forecasts from all methods](report/assets/storm_moderate.gif)
 
-Install `requirements.txt`, then evaluate the open-source [pysteps](https://pysteps.github.io/)
-baseline on the same official SEVIR test set:
+</details>
+
+---
+
+## Run it
+
+<details>
+<summary><strong>1. Setup and SEVIR data</strong></summary>
+
+Create and activate a virtual environment once; every command after this assumes it is active and
+that you are in the repository root.
 
 ```powershell
-.\.venv\Scripts\python.exe evaluate.py --methods persistence,optical_flow,pysteps --device cpu
-.\.venv\Scripts\python.exe build_report.py
-```
-
-Open `results/report/index.html`. Metrics are saved in `results/metrics.json` and
-per-window scores in `results/per_sample_pysteps.npz`. Evaluation uses CUDA automatically
-when available; `--device cpu` supports machines without CUDA. Use `--limit 8 --out results/smoke`
-for a separate smoke run, so partial metrics do not replace full-test results.
-
-The full-test results and method details are recorded in [report/pysteps.md](report/pysteps.md).
-
-## FlowCast Optical Flow
-
-Our deterministic predictor combines OpenCV DIS motion over 10-, 15- and 30-minute gaps,
-aligns recent estimates, weights reliable motion, and advects damped growth and multiscale detail.
-It uses encoded VIL with no trained weights. The external pySTEPS LK baseline remains unchanged.
-
-```powershell
-.\.venv\Scripts\python.exe evaluate.py --methods persistence,optical_flow,pysteps --device cpu
-.\.venv\Scripts\python.exe build_report.py
-```
-
-Evaluation records the resolved configuration; figures reuse those settings. Optional JSON overrides
-use `--optical-flow-config PATH.json`; the selected preset is `configs/optical_flow_v3.json`.
-See [implementation and measured comparison](report/optical_flow.md) for selection, results and limitations.
-
-The [native CUDA implementation](flowcasting_cuda/README.md) moves motion estimation and the forecast
-pipeline onto the GPU. Build it with xmake, then run `benchmark_optical_flow_cuda.py` and
-`build_report.py` for matched Python/CUDA accuracy, transfer-inclusive runtime and forecast figures.
-The parallel GPU motion solver is evaluated separately from the OpenCV implementation.
-
-`Pysteps LK` uses pysteps 1.21.5 Lucas–Kanade motion on the last four observations
-(the same three recent frame pairs as DIS), followed by deterministic semi-Lagrangian
-extrapolation for all 12 leads. Linear interpolation, one midpoint iteration, zero
-outside the grid, and rounded uint8 outputs make the settings explicit. It operates
-directly on encoded VIL, without conversion to rain rate or a logarithmic transform.
-This is an optical flow baseline, not the stochastic STEPS ensemble nowcast.
-All methods share the original grid, targets, lead times, thresholds and scoring code.
-
-To include trained models, append `flowcast,earthformer,earthformer_ft` to `--methods`
-once their checkpoints are available, then regenerate the figures and report.
-The report includes a baseline-only comparison when ML evaluation artifacts are absent.
-
-## GPU model training and comparison
-
-Completed test results are recorded in [report/model_comparison.md](report/model_comparison.md).
-
-With a CUDA-enabled PyTorch installation, train FlowCastNet from scratch and fine-tune
-Earthformer using the downloaded training events. These commands use validation CSI-M
-to select `best.pt`; the official test windows are evaluated only afterward.
-
-```powershell
-.\.venv\Scripts\python.exe train.py --run runs/flowcast --steps 20000 --batch 4 --workers 4 --vram-gb 10 --val-every 1000 --log-every 50 --ckpt-every 500
-.\.venv\Scripts\python.exe train.py --run runs/earthformer_ft --arch earthformer --init pretrained --freeze-stem --no-augment --steps 8000 --batch 1 --lr 5e-5 --weight-decay 0 --workers 2 --vram-gb 6 --val-every 1000 --log-every 50 --ckpt-every 500
-.\.venv\Scripts\python.exe evaluate.py --methods flowcast,earthformer,earthformer_ft --chunk 1
-.\.venv\Scripts\python.exe make_figures.py --models "Earthformer=earthformer-pretrained,Earthformer FT=runs/earthformer_ft/best.pt,FlowCastNet=runs/flowcast/best.pt"
-.\.venv\Scripts\python.exe build_report.py
-```
-
-The Earthformer initialization file must be at `data/pretrained/earthformer_sevir.pdparams`;
-its URL is recorded in `flowcast/earthformer.py`. Install `requirements.txt` for its `einops`
-dependency. The training seed defaults to 42, and run configs record the GPU and PyTorch
-version. Checkpoints are replaced atomically; add `--resume` to continue an interrupted
-run from `last.pt`. Existing baseline scores in `results/metrics.json` are preserved
-when evaluating the models. VRAM caps are per process; adjust them to your GPU.
-
-To resume both configured runs and then automatically evaluate, render figures, and
-rebuild the report, run `python run_comparison.py`. It reads each run's existing
-`config.json`, skips completed training schedules, and records its current stage in
-`logs/comparison_status.json`. Per-stage output is in `logs/comparison_<stage>.log`.
-Only one runner can run at a time. The computer must remain awake; rerun the same
-command after an interruption to continue from the saved checkpoints.
-
-## Pipeline
-
-```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1                   # macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
 python download_sevir_test.py                  # official test set: 1,872 windows, Jun-Nov 2019 (5 GB)
 python download_sevir_train.py --budget-gb 40  # raw VIL training events (resumable byte-range fetch)
-bash train_supervised.sh --run runs/flowcast --steps 20000 --duty 0.75 --vram-gb 2.5
-python evaluate.py                             # metrics for persistence, optical flow and FlowCastNet
-python rollout.py                              # 3-hour autoregressive simulation on held-out events
-python make_figures.py                         # figures and animations in results/figures
-python build_report.py                         # self-contained report in results/report
 ```
 
-**Training data.** `download_sevir_train.py` reads the SEVIR catalog and selects every storm event plus a
-random sample of "random" events dated before 2019-06-01, so nothing overlaps the test period. The raw
-SEVIR VIL files store an uncompressed, contiguous `(N, 384, 384, 49)` uint8 array, so each 4-hour event is
-fetched with a single HTTP range request instead of downloading whole 10-17 GB files. Events are written
-time-first to `data/sevir/vil_train/events.npy` with a manifest (`events.csv`) and an event-level
-train/validation split.
+`download_sevir_train.py` selects every storm event plus a random sample of "random" events dated before
+2019-06-01, so nothing overlaps the test period. Each 4-hour event is fetched with a single HTTP range request
+instead of whole 10–17 GB files, and written time-first to `data/sevir/vil_train/events.npy` with a manifest
+(`events.csv`) and an event-level train/validation split.
 
-**Model.** `flowcast/model.py` is a ConvNeXt U-Net in a 4x space-to-depth latent space. For every lead time it
-predicts a displacement field, which advects the latest frame (a learned semi-Lagrangian step), and an
-intensity residual for growth and decay. Both heads start at zero, so the untrained model is exactly persistence.
+</details>
 
-**Shared GPU.** `train.py` caps its own VRAM (`--vram-gb`), can throttle itself (`--duty`), and checkpoints
-every `--ckpt-every` steps; `train_supervised.sh` resumes automatically if another process's memory spike
-kills a step.
-
-**Metrics.** CSI/POD/SUCC/BIAS are computed from hits, misses and false alarms summed over the whole test set
-at the SEVIR thresholds 16, 74, 133, 160, 181 and 219 (CSI-M is their mean), plus max-pooled CSI at 4 and 16 km
-and MSE/MAE on 0-1 scaled VIL. These follow the Earthformer convention, so the published numbers are comparable.
-
-## Explore the radar data
-
-Install dependencies and open the interactive viewer in PowerShell:
+<details>
+<summary><strong>2. Optical flow: CPU, CUDA and pySTEPS</strong></summary>
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe view_sevir.py
+python evaluate.py --methods persistence,optical_flow,pysteps --device cpu
+python build_report.py
 ```
 
-Choose an **Example** (0–1871), then select **Frames** such as `0,3,8`
-or `0:12:2` and click **Apply selection**. Ranges exclude the stop index.
-Alternatively, enter **N frames** and click **Show first N**.
-**Save PNG** saves the current view into `renders/`.
+Open `results/report/index.html`. Metrics are saved in `results/metrics.json` and per-window scores in
+`results/per_sample_<method>.npz`. Evaluation uses CUDA when available; `--device cpu` works without it.
+Use `--limit 8 --out results/smoke` for a separate smoke run, so partial metrics do not replace full-test
+results. Evaluation records the resolved optical-flow configuration; `--optical-flow-config PATH.json`
+overrides it (selected preset: `configs/optical_flow_v3.json`; details in [report/optical_flow.md](report/optical_flow.md)).
 
-The default dataset, `IN_vil`, contains 13 input radar frames per example.
-Change **Dataset** to `OUT_vil` for the corresponding 12 future target frames.
-Frame numbers are local to each dataset and start at zero. Colors show encoded
-SEVIR values on a fixed 0–255 scale for radar, not rainfall in physical units.
-Other available channels are printed at startup; their colors use the minimum
-and maximum of the selected frames.
+For the [native CUDA implementation](flowcasting_cuda/README.md), build with xmake, then run
+`python benchmark_optical_flow_cuda.py` and `build_report.py` ([measured comparison](report/optical_flow_cuda.md);
+32 fixed test windows × 3 repeats, transfers included, RTX 5060 Ti + Core i9-12900K, CUDA 13.1, OpenCV 5.0.0).
 
-Render six frames, or export a specific selection without opening a window:
+`Pysteps LK` ([details](report/pysteps.md)) is the external baseline: [pysteps](https://pysteps.github.io/) 1.21.5 Lucas–Kanade motion on the
+last four observations and deterministic semi-Lagrangian extrapolation directly on encoded VIL. It is an
+optical-flow baseline, not the stochastic STEPS ensemble.
+
+</details>
+
+<details>
+<summary><strong>3. Train and evaluate the ML models</strong></summary>
 
 ```powershell
-.\.venv\Scripts\python.exe view_sevir.py --sample 10 -n 6
-.\.venv\Scripts\python.exe view_sevir.py --sample 10 --frames 0,3,8,12 --output renders/example10.png
-.\.venv\Scripts\python.exe view_sevir.py --dataset OUT_vil --sample 10 --frames 0:12 --output renders/targets10.png
+python train.py --run runs/flowcast --steps 20000 --batch 4 --workers 4 --vram-gb 10 --val-every 1000 --log-every 50 --ckpt-every 500
+python train.py --run runs/earthformer_ft --arch earthformer --init pretrained --freeze-stem --no-augment --steps 8000 --batch 1 --lr 5e-5 --weight-decay 0 --workers 2 --vram-gb 6 --val-every 1000 --log-every 50 --ckpt-every 500
+python evaluate.py --methods flowcast,earthformer,earthformer_ft --chunk 1
+python make_figures.py --models "Earthformer=earthformer-pretrained,Earthformer FT=runs/earthformer_ft/best.pt,FlowCastNet=runs/flowcast/best.pt"
+python build_report.py
 ```
 
-Use `--file PATH` for another HDF5 file with datasets shaped
-`(examples, height, width, frames)` and `--columns N` to change the grid layout.
-Only selected frames are read into memory. The viewer limits grids to 64 frames.
+Validation CSI-M selects `best.pt`; the test set is evaluated only afterward. The Earthformer fine-tune above
+(batch 1, learning rate 5e-5) lowers test CSI-M rather than raising it (see [Key findings](#key-findings));
+`--accum N` accumulates N micro-batches per optimizer step. Put the Earthformer weights at
+`data/pretrained/earthformer_sevir.pdparams` (URL in `flowcast/earthformer.py`). `--resume` continues from
+`last.pt`; `--vram-gb` and `--duty` cap and throttle GPU use; `train_supervised.sh` resumes after a crash;
+`python run_comparison.py` runs training, evaluation, figures and the report end to end;
+`python make_figures.py --cuda --readme-assets --models "..."` refreshes the storm animations; and
+`python rollout.py` runs 3-hour autoregressive rollouts.
+
+</details>
+
+<details>
+<summary><strong>4. Sharpening, hints, calibration and the README figures</strong></summary>
+
+```powershell
+python sharpen_queue.py      # loss study: recipes in experiments/sharpen.txt
+python hint_queue.py         # hint study: recipes in experiments/hints.txt
+
+python fit_qmap.py                                   # Earthformer quantile map, from its 2019 cached forecasts
+python fit_qmap.py --from-val --base runs/flowcast/best.pt --out results/calibration/fc_qmap.npz
+python frontier.py --split val --out results/frontier/val     # choose the optical-flow detail dose
+python frontier.py --split test --out results/frontier/test
+python compare_report.py                             # results/compare/summary.md and summary.json
+python build_overview.py                             # report/overview.html: interactive one-page overview
+python readme_figures.py --gif                       # the charts and animation in this README
+```
+
+The queues train under `runs/audited/` and score the local validation windows in `results/sharp_val` and
+`results/hint_val`. The hint queue uses frozen Earthformer forecasts cached by `cache_base.py` in `data/cache/ef`;
+`--cache-periods 2019JanMay` restricts refiner training to forecasts outside Earthformer's own training data.
+The comparison scripts expect the study checkpoints scored into `results/compare/val` and `results/compare/test`
+with `evaluate.py --out`; `evaluate.py` saves per-window hit, miss and false-alarm counts, so `compare_report.py`
+can rescore any subset and resample whole events without rerunning a model. Model sources also accept
+`qmap:<table>|<base>` and `tex:<gain>|<base>`. `experiments/controls.sh` records every command, with two optional
+training controls behind `TRAIN=1` that were not part of the reported results.
+
+</details>
+
+<details>
+<summary><strong>5. Interactive radar viewer</strong></summary>
+
+```powershell
+python view_sevir.py
+python view_sevir.py --sample 10 -n 6
+python view_sevir.py --sample 10 --frames 0,3,8,12 --output renders/example10.png
+python view_sevir.py --dataset OUT_vil --sample 10 --frames 0:12 --output renders/targets10.png
+```
+
+Choose an **Example** (0–1871), then select **Frames** such as `0,3,8` or `0:12:2` and click **Apply selection**
+(ranges exclude the stop index), or enter **N frames** and click **Show first N**. **Save PNG** saves the view into
+`renders/`. `IN_vil` holds the 13 input frames and `OUT_vil` the 12 target frames, on a fixed 0–255 VIL scale.
+`--file PATH` opens another HDF5 file shaped `(examples, height, width, frames)`, `--columns N` changes the grid,
+and grids are limited to 64 frames.
+
+</details>

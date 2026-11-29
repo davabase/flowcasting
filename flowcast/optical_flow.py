@@ -249,12 +249,14 @@ def _bands(field, sigmas):
     return bands, previous
 
 
-def extrapolate(last, motion, steps, *, trend=None, config=None):
+def extrapolate(last, motion, steps, *, trend=None, config=None, return_valid=False):
     """Advect once from the observation at each lead, avoiding repeated image blurring.
 
     With config=None this is plain advection with replicated boundaries. With a
     config, fine-scale detail decays sooner and an optional intensity trend is
     damped in time. The coarse band persists. Only the final output is quantized.
+    With return_valid, also returns the fraction (0-1) of each pixel whose trajectory
+    starts inside the domain, as float32 (steps, H, W).
     """
     if not isinstance(steps, int) or steps < 1:
         raise ValueError('steps must be a positive integer')
@@ -273,6 +275,8 @@ def extrapolate(last, motion, steps, *, trend=None, config=None):
     bands, coarse = _bands(last, config.scale_sigmas) if config and config.multiscale else ([], last)
     x, y = _grid(last.shape)
     out = np.empty((steps, *last.shape), np.uint8)
+    valid = np.empty((steps, *last.shape), np.float32) if return_valid else None
+    ones = np.ones(last.shape, np.float32)
     for k in range(steps):
         dx = _sample(motion[..., 0], x, y)
         dy = _sample(motion[..., 1], x, y)
@@ -291,7 +295,9 @@ def extrapolate(last, motion, steps, *, trend=None, config=None):
             elapsed = config.growth_lifetime * -np.expm1(-(k + 1) / config.growth_lifetime)
             field += elapsed * _sample(trend, x, y, boundary)
         out[k] = np.clip(np.rint(field), 0, 255).astype(np.uint8)
-    return out
+        if return_valid:
+            valid[k] = _sample(ones, x, y, 'zero')
+    return (out, valid) if return_valid else out
 
 
 def _crop_region(shape, output_region):
@@ -312,6 +318,22 @@ def optical_flow_one(frames, steps=12, *, config=DEFAULT_CONFIG, output_region=N
     motion, trend = _components(frames, config)
     prediction = extrapolate(frames[-1], motion, steps, trend=trend, config=config)
     return prediction[:, region[0], region[1]], motion[region[0], region[1]]
+
+
+def optical_flow_valid(inputs, steps=12, workers=8, *, config=None):
+    """Forecasts (B, steps, H, W) uint8 and in-domain coverage (B, steps, H, W) float32.
+
+    Defaults to the original DIS average with zero inflow (legacy_config(boundary='zero')), the
+    extrapolation the sharpening and hint studies' scale blends were scored with."""
+    config = config or legacy_config(boundary='zero')
+
+    def one(frames):
+        frames = np.ascontiguousarray(frames)
+        motion, trend = _components(frames, config)
+        return extrapolate(frames[-1], motion, steps, trend=trend, config=config, return_valid=True)
+    with concurrent.futures.ThreadPoolExecutor(workers) as pool:
+        results = list(pool.map(one, np.asarray(inputs)))
+    return np.stack([r[0] for r in results]), np.stack([r[1] for r in results])
 
 
 def optical_flow(inputs, steps=12, workers=8, *, config=DEFAULT_CONFIG, output_region=None):

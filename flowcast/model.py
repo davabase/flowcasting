@@ -90,10 +90,14 @@ class FlowCastNet(nn.Module):
             nn.init.zeros_(head.weight)
             nn.init.zeros_(head.bias)
 
+    def stem_input(self, x):
+        """What the stem sees; subclasses append extra input channels (flowcast/hintnets.py)."""
+        return x
+
     def forward(self, x):
         """x: (B, in_frames, H, W) scaled to [0, 1]. Returns a dict with the forecast and its parts."""
         b, _, h, w = x.shape
-        z = self.stem(x)
+        z = self.stem(self.stem_input(x))
         skips = []
         for encoder, down in zip(self.encoders, self.downs):
             z = encoder(z)
@@ -111,7 +115,3 @@ class FlowCastNet(nn.Module):
         residual = residual + self.refine(torch.cat([advected, residual], dim=1).to(z.dtype)).float()
         return {'forecast': advected + residual, 'advected': advected, 'residual': residual,
                 'flow': flow, 'flow_latent': flow_latent.view(b, self.out_frames, 2, h // self.patch, w // self.patch)}
-
-
-def build(config=None):
-    return FlowCastNet(**(config or {}))

@@ -1,0 +1,604 @@
+<title>FlowCast Study Results</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: one reading column; each study track is a band with its question, its evidence (charts), and its verdict. */
+:root {
+  --bg: #f3f5f8; --surface: #ffffff; --ink: #141a22; --ink-2: #566170; --rule: #e2e6eb; --axis: #c3c9d1;
+  --accent: #1b64be; --plate: #111418;
+  --t0: #868d97; --t0-soft: #b9bfc7;
+  --t1: #257de0; --t1-strong: #1757ac; --t1-soft: #84b9f3;
+  --t2: #f47230; --t2-strong: #b9521f; --t2-soft: #f6a679;
+  --t3: #00b894; --t3-strong: #00806a; --t3-soft: #6fd8bf;
+  --heat-lo: #f1f6fc; --heat-hi: #0e3d7e;
+  --good: #006c10; --bad: #b42b2c;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0d1116; --surface: #151b22; --ink: #e8edf2; --ink-2: #9aa4b1; --rule: #252e38; --axis: #3c4652;
+  --accent: #6aabf1; --plate: #0a0c0f;
+  --t0: #8d949d; --t0-soft: #5b626b;
+  --t1: #338ced; --t1-strong: #9dc8f7; --t1-soft: #2370cd;
+  --t2: #e76624; --t2-strong: #f6a679; --t2-soft: #b9521f;
+  --t3: #00a888; --t3-strong: #6fd8bf; --t3-soft: #00806a;
+  --heat-lo: #18222e; --heat-hi: #9dc8f7;
+  --good: #53c556; --bad: #f07a7a; color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --bg: #0d1116; --surface: #151b22; --ink: #e8edf2; --ink-2: #9aa4b1; --rule: #252e38; --axis: #3c4652;
+  --accent: #6aabf1; --plate: #0a0c0f;
+  --t0: #8d949d; --t0-soft: #5b626b;
+  --t1: #338ced; --t1-strong: #9dc8f7; --t1-soft: #2370cd;
+  --t2: #e76624; --t2-strong: #f6a679; --t2-soft: #b9521f;
+  --t3: #00a888; --t3-strong: #6fd8bf; --t3-soft: #00806a;
+  --heat-lo: #18222e; --heat-hi: #9dc8f7;
+  --good: #53c556; --bad: #f07a7a; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 400 15px/1.6 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.page { max-width: 1080px; margin: 0 auto; padding-block: 40px 72px; display: grid; gap: 56px; }
+h1, h2, h3 { font-family: var(--font-display); font-weight: 600; line-height: 1.15; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(30px, 5vw, 44px); letter-spacing: -0.01em; }
+h2 { font-size: clamp(22px, 3.2vw, 28px); }
+h3 { font-size: 17px; font-weight: 500; }
+p { margin: 0; max-width: 68ch; }
+a { color: var(--accent); }
+.eyebrow { font: 500 12px/1 var(--font-data); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); }
+.muted { color: var(--ink-2); }
+.num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
+header { display: grid; gap: 18px; }
+.lede { font-size: 17px; }
+.protocol { display: flex; flex-wrap: wrap; gap: 8px 22px; font: 400 13px/1.4 var(--font-data); color: var(--ink-2); }
+.protocol b { color: var(--ink); font-weight: 500; }
+.vilbar { display: grid; gap: 4px; max-width: 520px; }
+.vilbar .strip { display: flex; height: 8px; border-radius: 2px; overflow: hidden; }
+.vilbar .ticks { position: relative; height: 14px; font: 400 10.5px/1 var(--font-data); color: var(--ink-2); }
+.vilbar .ticks span { position: absolute; transform: translateX(-50%); }
+.findings { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.finding { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 16px 18px; display: grid; gap: 6px; align-content: start; min-width: 0; }
+.finding .value { font: 600 28px/1.1 var(--font-display); }
+.finding .value.neg { color: var(--bad); }
+.finding .value.pos { color: var(--good); }
+.finding p { font-size: 13.5px; color: var(--ink-2); }
+section { display: grid; gap: 22px; min-width: 0; }
+.page > *, section > *, .grid2 > * { min-width: 0; }
+.track-head { display: grid; gap: 8px; border-top: 2px solid var(--ink); padding-top: 14px; }
+.track-head .eyebrow { display: flex; align-items: center; gap: 8px; }
+.swatch { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.verdict { border-left: 3px solid var(--ink); padding: 2px 0 2px 14px; font-size: 15px; max-width: 72ch; }
+.panel { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 18px; display: grid; gap: 12px; min-width: 0; }
+.panel .sub { font-size: 13px; color: var(--ink-2); max-width: 80ch; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.chart { width: 100%; min-width: 0; }
+.chart svg { display: block; max-width: 100%; height: auto; overflow: visible; }
+.chart text { font-family: var(--font-body); fill: var(--ink-2); font-size: 11px; }
+.chart text.lab { fill: var(--ink); font-size: 11.5px; }
+.chart text.title { fill: var(--ink-2); font-size: 11px; }
+.chart .grid line { stroke: var(--rule); stroke-width: 1; }
+.chart .axis line, .chart .axis path { stroke: var(--axis); stroke-width: 1; }
+.chart .ref { stroke: var(--ink-2); stroke-width: 1; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.key-line { width: 16px; height: 2px; border-radius: 1px; display: inline-block; }
+.key-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.c-t0 { fill: var(--t0); stroke: var(--t0); background: var(--t0); } .c-t0s { fill: var(--t0-soft); stroke: var(--t0-soft); background: var(--t0-soft); }
+.c-t1 { fill: var(--t1); stroke: var(--t1); background: var(--t1); } .c-t1s { fill: var(--t1-soft); stroke: var(--t1-soft); background: var(--t1-soft); } .c-t1x { fill: var(--t1-strong); stroke: var(--t1-strong); background: var(--t1-strong); }
+.c-t2 { fill: var(--t2); stroke: var(--t2); background: var(--t2); } .c-t2s { fill: var(--t2-soft); stroke: var(--t2-soft); background: var(--t2-soft); } .c-t2x { fill: var(--t2-strong); stroke: var(--t2-strong); background: var(--t2-strong); }
+.c-t3 { fill: var(--t3); stroke: var(--t3); background: var(--t3); } .c-t3s { fill: var(--t3-soft); stroke: var(--t3-soft); background: var(--t3-soft); } .c-t3x { fill: var(--t3-strong); stroke: var(--t3-strong); background: var(--t3-strong); }
+.c-ink { fill: var(--ink-2); stroke: var(--ink-2); background: var(--ink-2); }
+.chart path.series { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .mark { stroke: var(--surface); stroke-width: 2; }
+.chart .hit { fill: transparent; stroke: none; cursor: default; }
+.chart .hit:focus { outline: none; }
+.chart .hit:focus-visible + .mark, .chart g.hover .mark { stroke: var(--ink); }
+.forest { display: grid; gap: 0; }
+.forest .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 1.1fr) 150px; gap: 14px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--rule); }
+.forest .row.head, .forest .row.foot { border-bottom: none; padding: 2px 0; }
+.forest .row.head { font: 500 11px/1.2 var(--font-data); color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.06em; border-bottom: 1px solid var(--rule); padding-bottom: 6px; }
+.forest .q { font-size: 13.5px; min-width: 0; }
+.forest .v { font: 400 12px/1.35 var(--font-data); font-variant-numeric: tabular-nums; text-align: right; }
+.forest .v b { font-weight: 500; color: var(--ink); }
+.forest .v span { color: var(--ink-2); display: block; }
+.forest .track { position: relative; height: 22px; }
+.forest .zero { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--axis); }
+.forest .ci { position: absolute; top: 10px; height: 2px; border-radius: 1px; }
+.forest .dot { position: absolute; top: 6px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; box-shadow: 0 0 0 2px var(--surface); }
+.forest .axisrow { position: relative; height: 14px; font: 400 10.5px/1 var(--font-data); color: var(--ink-2); }
+.forest .axisrow span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+@media (max-width: 640px) { .forest .row { grid-template-columns: 1fr 150px; } .forest .row > .track, .forest .row > .axisrow { grid-column: 1 / -1; grid-row: 2; } .forest .row.head > :nth-child(2) { display: none; } }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.tabs button { font: 500 13px/1 var(--font-body); padding: 8px 12px; border-radius: 4px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.tabs button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.plate { background: var(--plate); border-radius: 6px; padding: 10px; overflow-x: auto; }
+.plate img { display: block; width: 100%; min-width: 760px; max-width: none; height: auto; }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; min-width: 820px; }
+th, td { padding: 7px 10px; text-align: right; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; white-space: normal; min-width: 220px; }
+th { font: 500 11px/1.25 var(--font-data); color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.04em; vertical-align: bottom; }
+td { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
+td:first-child { font-family: var(--font-body); }
+tr.grouprow td { font: 500 11px/1 var(--font-data); text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-2); padding-top: 16px; }
+details summary { cursor: pointer; font-weight: 500; }
+ol.next { margin: 0; padding-left: 22px; display: grid; gap: 12px; max-width: 76ch; }
+ol.next b { font-weight: 600; }
+#tip { position: fixed; z-index: 20; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--rule); border-radius: 4px; padding: 8px 10px; font-size: 12.5px; line-height: 1.45; box-shadow: 0 4px 14px rgba(0,0,0,0.12); max-width: 300px; }
+#tip .tv { font: 600 14px/1.3 var(--font-data); }
+#tip .tl { color: var(--ink-2); }
+footer { font-size: 12.5px; color: var(--ink-2); display: grid; gap: 6px; }
+@media (prefers-reduced-motion: no-preference) { .tabs button { transition: background-color 120ms; } }
+</style>
+
+<div class="page">
+  <header>
+    <div class="eyebrow">CSCI 596 · SEVIR VIL nowcasting · second audit</div>
+    <h1>FlowCast study results</h1>
+    <p class="lede">{{lede}}</p>
+    <div class="protocol">
+      <span><b>13 frames in</b> (65 min)</span><span><b>12 frames out</b> (5–60 min)</span>
+      <span><b>384 × 384 km</b>, 1 km pixels</span><span><b>Test</b>: 1,872 windows, 624 events, Jun–Nov 2019</span>
+      <span><b>Validation</b>: 465 windows, 155 events</span>
+    </div>
+    <div class="vilbar" aria-label="Encoded VIL colour scale with the six SEVIR scoring thresholds">
+      <div class="strip" id="vilstrip"></div>
+      <div class="ticks" id="vilticks"></div>
+      <div class="muted" style="font-size:12px">Encoded VIL (0–255) as drawn in the radar panels. CSI-M averages the critical success index over the six thresholds marked.</div>
+    </div>
+  </header>
+
+  <section aria-labelledby="findings-h">
+    <h2 id="findings-h" class="eyebrow" style="font-size:12px">What the second audit found</h2>
+    <div class="findings" id="findings"></div>
+  </section>
+
+  <section aria-labelledby="frontier-h">
+    <div class="track-head">
+      <div class="eyebrow">All tracks · official test set</div>
+      <h2 id="frontier-h">Skill against fine detail</h2>
+      <p class="muted">{{frontier_intro}}</p>
+    </div>
+    <div class="panel">
+      <div class="legend" id="frontier-legend"></div>
+      <div class="chart" id="frontier"></div>
+      <p class="sub">{{frontier_caption}}</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="t1-h">
+    <div class="track-head">
+      <div class="eyebrow"><span class="swatch c-t1"></span>Track 1 · FlowCastNet against Earthformer</div>
+      <h2 id="t1-h">How much better is Earthformer?</h2>
+    </div>
+    <p class="verdict">{{t1_verdict}}</p>
+    <div class="grid2">
+      <div class="panel">
+        <h3>Earthformer minus FlowCastNet, CSI-M</h3>
+        <div class="forest" id="contamination"></div>
+        <p class="sub">{{contamination_caption}}</p>
+      </div>
+      <div class="panel">
+        <h3>CSI-M by lead time, test set</h3>
+        <div class="legend" id="lead-legend"></div>
+        <div class="chart" id="lead"></div>
+        <p class="sub">CSI pooled over all test windows at each lead, averaged over the six thresholds.</p>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="t2-h">
+    <div class="track-head">
+      <div class="eyebrow"><span class="swatch c-t2"></span>Track 2 · Sharpening losses on Earthformer</div>
+      <h2 id="t2-h">Do focal Tversky and the GAN add skill?</h2>
+    </div>
+    <p class="verdict">{{t2_verdict}}</p>
+    <div class="panel">
+      <h3>Paired CSI-M differences, test set</h3>
+      <div class="forest" id="forest2"></div>
+      <p class="sub">Each row is CSI-M of the second forecast minus the first, on the same 1,872 windows. Bars are 95% intervals from resampling the 624 radar events.</p>
+    </div>
+    <div class="panel">
+      <h3>Frequency bias by threshold, test set</h3>
+      <div class="legend" id="bias-legend"></div>
+      <div class="chart" id="bias"></div>
+      <p class="sub">{{bias_caption}}</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="t3-h">
+    <div class="track-head">
+      <div class="eyebrow"><span class="swatch c-t3"></span>Track 3 · Optical-flow hints and texture</div>
+      <h2 id="t3-h">Does giving the network motion help?</h2>
+    </div>
+    <p class="verdict">{{t3_verdict}}</p>
+    <div class="panel">
+      <h3>Paired CSI-M differences, test set</h3>
+      <div class="forest" id="forest3"></div>
+      <p class="sub">Same convention as track 2. The FlowCastNet rows compare fine-tunes with and without hint channels at three seeds.</p>
+    </div>
+    <div class="grid2">
+      <div class="panel">
+        <h3>Where advected radar still matches the future</h3>
+        <div class="chart" id="heat"></div>
+        <p class="sub">{{heat_caption}}</p>
+      </div>
+      <div class="panel">
+        <h3>Power kept at each wavelength, 60 minutes</h3>
+        <div class="legend" id="psd-legend"></div>
+        <div class="chart" id="psd"></div>
+        <p class="sub">{{psd_caption}}</p>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="cases-h">
+    <div class="track-head">
+      <div class="eyebrow">Four test windows</div>
+      <h2 id="cases-h">What the forecasts look like</h2>
+      <p class="muted">{{cases_intro}}</p>
+    </div>
+    <div class="tabs" role="tablist" id="case-tabs"></div>
+    <div class="plate"><img id="case-img" alt=""></div>
+  </section>
+
+  <section aria-labelledby="table-h">
+    <div class="track-head">
+      <div class="eyebrow">Every forecast</div>
+      <h2 id="table-h">Full scores</h2>
+    </div>
+    <div class="tablewrap"><table id="scores"></table></div>
+    <p class="sub muted" style="font-size:13px">{{table_caption}}</p>
+  </section>
+
+  <section aria-labelledby="next-h">
+    <div class="track-head">
+      <div class="eyebrow">Where to take it</div>
+      <h2 id="next-h">Directions with a real chance of being new</h2>
+    </div>
+    <ol class="next" id="next"></ol>
+  </section>
+
+  <footer>
+    <div>{{footer}}</div>
+  </footer>
+</div>
+<div id="tip" hidden></div>
+
+<script>
+const DATA = /*DATA*/null;
+const NS = 'http://www.w3.org/2000/svg';
+const $ = (id) => document.getElementById(id);
+function el(tag, attrs = {}, parent = null, text = null) {
+  const n = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (text !== null) n.textContent = text;
+  if (parent) parent.appendChild(n);
+  return n;
+}
+function h(tag, cls, text, parent) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined && text !== null) n.textContent = text;
+  if (parent) parent.appendChild(n);
+  return n;
+}
+const f4 = (x) => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(4);
+const pct = (x) => { const v = 100 * x; return (v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v.toFixed(2)) + '%'; };
+const lin = (d0, d1, r0, r1) => (v) => r0 + (v - d0) / (d1 - d0) * (r1 - r0);
+const logS = (d0, d1, r0, r1) => (v) => r0 + (Math.log(v) - Math.log(d0)) / (Math.log(d1) - Math.log(d0)) * (r1 - r0);
+function niceTicks(a, b, n = 5) {
+  const step0 = (b - a) / n, mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= step0);
+  const out = []; for (let v = Math.ceil(a / step - 1e-9) * step; v <= b + 1e-9; v += step) out.push(+v.toFixed(10));
+  return out;
+}
+function canvas(id, height) {
+  const box = $(id); box.replaceChildren();
+  const W = Math.max(300, Math.round(box.clientWidth || 600));
+  const H = typeof height === 'function' ? height(W) : height;
+  return [el('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H }, box), W, H];
+}
+
+// ---- tooltip (values lead, labels follow)
+const tip = $('tip');
+function showTip(evt, rows) {
+  tip.replaceChildren();
+  for (const [value, label] of rows) {
+    const d = h('div', null, null, tip);
+    h('div', 'tv', value, d); if (label) h('div', 'tl', label, d);
+  }
+  tip.hidden = false;
+  let x = evt.clientX, y = evt.clientY;
+  if (x === undefined || (x === 0 && y === 0)) { const r = evt.target.getBoundingClientRect(); x = r.left + r.width / 2; y = r.top; }
+  const w = tip.offsetWidth, hgt = tip.offsetHeight;
+  tip.style.left = Math.min(window.innerWidth - w - 8, Math.max(8, x + 14)) + 'px';
+  tip.style.top = (y - hgt - 12 < 8 ? y + 18 : y - hgt - 12) + 'px';
+}
+function hideTip() { tip.hidden = true; }
+function hoverable(node, rows, group) {
+  node.setAttribute('tabindex', '0');
+  const on = (e) => { showTip(e, rows); group && group.classList.add('hover'); };
+  const off = () => { hideTip(); group && group.classList.remove('hover'); };
+  node.addEventListener('pointermove', on); node.addEventListener('pointerleave', off);
+  node.addEventListener('focus', on); node.addEventListener('blur', off);
+}
+function legend(id, items) {
+  const box = $(id); box.replaceChildren();
+  for (const [cls, label, kind] of items) {
+    const s = h('span', null, null, box);
+    h('i', (kind === 'dot' ? 'key-dot ' : 'key-line ') + cls, null, s);
+    s.appendChild(document.createTextNode(label));
+  }
+}
+function crosshair(svg, W, m, H, xs, X, readout) {
+  const cross = el('line', { y1: m.t, y2: H - m.b, class: 'ref', visibility: 'hidden' }, svg);
+  const hit = el('rect', { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, class: 'hit', tabindex: 0 }, svg);
+  const nearest = (evt) => { const b = svg.getBoundingClientRect(), px = (evt.clientX - b.left) / b.width * W; let best = 0; xs.forEach((x, i) => { if (Math.abs(X(x) - px) < Math.abs(X(xs[best]) - px)) best = i; }); return best; };
+  const show = (e, i) => { cross.setAttribute('x1', X(xs[i])); cross.setAttribute('x2', X(xs[i])); cross.setAttribute('visibility', 'visible'); showTip(e, readout(i)); };
+  hit.addEventListener('pointermove', (e) => show(e, nearest(e)));
+  hit.addEventListener('pointerleave', () => { hideTip(); cross.setAttribute('visibility', 'hidden'); });
+  hit.addEventListener('focus', (e) => show(e, xs.length - 1));
+  hit.addEventListener('blur', () => { hideTip(); cross.setAttribute('visibility', 'hidden'); });
+}
+function endLabels(svg, ends) {
+  ends.sort((a, b) => a.y - b.y);
+  let prev = -1e9;
+  for (const e of ends) {
+    e.ly = Math.max(e.y + 4, prev + 13); prev = e.ly;
+    if (Math.abs(e.ly - e.y - 4) > 2) el('line', { x1: e.x + 6, x2: e.x + 12, y1: e.y, y2: e.ly - 4, class: 'ref', opacity: 0.6 }, svg);
+    el('text', { x: e.x + 14, y: e.ly, class: 'lab' }, svg, e.label);
+  }
+}
+const M = DATA.methods;
+const T = (k) => M[k] && M[k].test;
+const TRACK = { 0: 'Classical baseline', 1: 'Track 1 model', 2: 'Track 2 variant', 3: 'Track 3 variant' };
+
+// ---- static parts: VIL bar, findings, forest plots, cases, table, next steps
+(function () {
+  const levels = [0, 16, 31, 59, 74, 100, 133, 160, 181, 219, 256];
+  const colors = ['#000000', '#4d4d4d', '#28be28', '#199619', '#0a690a', '#0a4b0a', '#f5f500', '#edac00', '#f06e00', '#a00000'];
+  const strip = $('vilstrip'), ticks = $('vilticks');
+  colors.forEach((c, i) => { const s = h('span', null, null, strip); s.style.background = c; s.style.flex = String(levels[i + 1] - levels[i]); });
+  for (const t of [16, 74, 133, 160, 181, 219]) { const s = h('span', null, String(t), ticks); s.style.left = (100 * t / 256) + '%'; }
+  for (const fnd of DATA.text.findings) {
+    const card = h('div', 'finding', null, $('findings'));
+    h('div', 'eyebrow', fnd.label, card);
+    h('div', 'value ' + (fnd.tone || ''), fnd.value, card);
+    h('p', null, fnd.text, card);
+  }
+})();
+
+function forest(id, rows, domain) {
+  const box = $(id); box.replaceChildren();
+  if (!rows.length) { h('p', 'muted', 'These comparisons appear once their runs are scored.', box); return; }
+  const head = h('div', 'row head', null, box); h('div', null, 'Comparison', head); h('div', null, 'CSI-M difference', head);
+  h('div', null, 'Δ [95% interval]', head).style.textAlign = 'right';
+  const lo = Math.min(0, ...rows.map(r => r.low)), hi = Math.max(0, ...rows.map(r => r.high)), pad = 0.06 * (hi - lo || 0.01);
+  const [d0, d1] = domain || [lo - pad, hi + pad];
+  const P = (v) => (100 * (v - d0) / (d1 - d0)) + '%';
+  for (const r of rows) {
+    const row = h('div', 'row', null, box);
+    h('div', 'q', r.question, row);
+    const track = h('div', 'track', null, row);
+    h('div', 'zero', null, track).style.left = P(0);
+    const ci = h('div', 'ci c-t' + (r.track || 0), null, track); ci.style.left = P(r.low); ci.style.width = `calc(${P(r.high)} - ${P(r.low)})`;
+    const dot = h('div', 'dot c-t' + (r.track || 0), null, track); dot.style.left = P(r.diff);
+    track.setAttribute('role', 'img'); track.setAttribute('aria-label', `${f4(r.diff)}, 95% interval ${f4(r.low)} to ${f4(r.high)}`);
+    const v = h('div', 'v', null, row); h('b', null, f4(r.diff), v); h('span', null, `[${f4(r.low)}, ${f4(r.high)}]`, v);
+  }
+  const foot = h('div', 'row foot', null, box); h('div', null, null, foot);
+  const ax = h('div', 'axisrow', null, foot);
+  for (const t of niceTicks(d0, d1, 4)) h('span', null, (t > 0 ? '+' : t < 0 ? '−' : '') + Math.abs(t).toFixed(2), ax).style.left = P(t);
+}
+const pairs = (DATA.pairs || []).filter(p => p.split === 'test');
+const pick = (keys) => keys.map(([a, b]) => pairs.find(p => p.a === a && p.b === b)).filter(Boolean);
+forest('contamination', (DATA.contamination || []).map(c => ({ question: `${c.subset} (${c.events} events)`, diff: c.diff, low: c.low, high: c.high, track: 1 })));
+forest('forest2', pick(DATA.text.forest2));
+forest('forest3', pick(DATA.text.forest3));
+
+(function () {
+  const tabs = $('case-tabs'), img = $('case-img'), cases = DATA.cases || [];
+  if (!cases.length) { tabs.textContent = 'Case figures appear after sharpen_figures.py has run.'; img.closest('.plate').hidden = true; return; }
+  const select = (i) => {
+    img.src = cases[i].src; img.alt = cases[i].alt;
+    [...tabs.children].forEach((b, j) => { b.setAttribute('aria-selected', String(i === j)); b.tabIndex = i === j ? 0 : -1; });
+    try { localStorage.setItem('flowcast-case', String(i)); } catch (e) { /* storage unavailable */ }
+  };
+  cases.forEach((c, i) => { const b = h('button', null, c.label, tabs); b.type = 'button'; b.id = 'case-tab-' + i; b.setAttribute('role', 'tab'); b.addEventListener('click', () => select(i)); });
+  tabs.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const cur = [...tabs.children].findIndex(b => b.getAttribute('aria-selected') === 'true');
+    const n = (cur + (e.key === 'ArrowRight' ? 1 : cases.length - 1)) % cases.length; select(n); tabs.children[n].focus();
+  });
+  let start = 0; try { start = Math.min(cases.length - 1, +(localStorage.getItem('flowcast-case') || 0)); } catch (e) { start = 0; }
+  select(start);
+})();
+
+(function () {
+  const t = $('scores');
+  const cols = [['Test CSI-M', m => m.test && m.test.csi_m.toFixed(4)], ['Val CSI-M', m => m.val && m.val.csi_m.toFixed(4)],
+    ['Val, EF-unseen', m => m.val_ef_unseen_csi_m !== undefined ? m.val_ef_unseen_csi_m.toFixed(4) : null],
+    ['Test +15 min', m => m.test && m.test.csi_m_lead[2].toFixed(4)], ['Test +60 min', m => m.test && m.test.csi_m_lead[11].toFixed(4)],
+    ['CSI-219', m => m.test && m.test.csi['219'].toFixed(4)], ['Bias-219', m => m.test && m.test.bias['219'].toFixed(2)],
+    ['FSS-133, 17 km', m => m.test && m.test.fss133_17.toFixed(4)], ['Fine power, 60 min', m => m.test && pct(m.test.small_power[11])],
+    ['MSE ×10⁻³', m => m.test && m.test.mse.toFixed(3)]];
+  const head = h('tr', null, null, h('thead', null, null, t)); h('th', null, 'Forecast', head); cols.forEach(([c]) => h('th', null, c, head));
+  const body = h('tbody', null, null, t);
+  const groups = { 0: 'Classical baselines', 1: 'Track 1 · models', 2: 'Track 2 · Earthformer losses and calibration', 3: 'Track 3 · hints and texture' };
+  for (const tr of [0, 1, 2, 3]) {
+    const g = h('tr', 'grouprow', null, body); const td = h('td', null, groups[tr], g); td.colSpan = cols.length + 1;
+    for (const [, m] of Object.entries(M).filter(([, m]) => m.track === tr)) {
+      const r = h('tr', null, null, body); h('td', null, m.label, r); cols.forEach(([, f]) => h('td', null, f(m) ?? '—', r));
+    }
+    if (tr === 3) for (const f of (DATA.frontier || [])) {
+      const r = h('tr', null, null, body);
+      h('td', null, `${f.qmap ? 'Quantile-mapped EF' : 'Earthformer'} + ${f.gain} × advected detail (no training)`, r);
+      cols.forEach(([, fn]) => h('td', null, fn({ test: f }) ?? '—', r));
+    }
+  }
+})();
+for (const [title, text] of DATA.text.next) { const li = h('li', null, null, $('next')); h('b', null, title + '. ', li); li.appendChild(document.createTextNode(text)); }
+
+// ---- charts, drawn at the container's width (so 11px text stays 11px) and redrawn on resize
+function frontierChart() {
+  const [svg, W, H] = canvas('frontier', (w) => Math.round(Math.min(460, Math.max(330, w * 0.46))));
+  const narrow = W < 640, m = { l: 58, r: narrow ? 16 : 40, t: 14, b: 46 };
+  const pts = Object.entries(M).filter(([, v]) => v.test && v.track > 0).map(([k, v]) => ({ k, label: v.label, track: v.track, x: Math.max(0.003, v.test.small_power[11]), y: v.test.csi_m }));
+  const fr = DATA.frontier || [];
+  const ys = pts.map(p => p.y).concat(fr.map(f => f.csi_m));
+  if (!ys.length) { $('frontier').textContent = 'The test-set scores are not available yet.'; return; }
+  const y0 = Math.floor((Math.min(...ys) - 0.004) * 100) / 100, y1 = Math.ceil((Math.max(...ys) + 0.003) * 200) / 200;
+  const X = logS(0.003, 2, m.l, W - m.r), Y = lin(y0, y1, H - m.b, m.t);
+  const grid = el('g', { class: 'grid' }, svg), axis = el('g', { class: 'axis' }, svg);
+  for (const v of niceTicks(y0, y1, 6)) { el('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v) }, grid); el('text', { x: m.l - 8, y: Y(v) + 4, 'text-anchor': 'end' }, axis, v.toFixed(3)); }
+  for (const v of [0.01, 0.03, 0.1, 0.3, 1]) { el('line', { x1: X(v), x2: X(v), y1: m.t, y2: H - m.b }, grid); el('text', { x: X(v), y: H - m.b + 17, 'text-anchor': 'middle' }, axis, pct(v)); }
+  el('line', { x1: X(1), x2: X(1), y1: m.t, y2: H - m.b, class: 'ref' }, svg);
+  el('text', { x: X(1) - 5, y: m.t + 11, class: 'title', 'text-anchor': 'end' }, svg, 'as detailed as radar');
+  el('text', { x: (m.l + W - m.r) / 2, y: H - 6, 'text-anchor': 'middle', class: 'title' }, svg, narrow ? 'Fine-scale power at 60 min (% of observed)' : 'Fine-scale power at 60 min (4–16 km, % of observed, log scale)');
+  el('text', { x: 12, y: (m.t + H - m.b) / 2, transform: `rotate(-90 12 ${(m.t + H - m.b) / 2})`, 'text-anchor': 'middle', class: 'title' }, svg, 'CSI-M, test set');
+  for (const [q, cls, name, lab] of [[false, 'c-ink', 'Earthformer + gain × advected detail', 'EF + texture'], [true, 'c-t2s', 'Quantile-mapped EF + gain × advected detail', 'quantile-mapped EF + texture']]) {
+    const line = fr.filter(f => f.qmap === q).sort((a, b) => a.gain - b.gain);
+    if (!line.length) continue;
+    el('path', { d: line.map((f, i) => (i ? 'L' : 'M') + X(Math.max(0.003, f.small_power[11])).toFixed(1) + ',' + Y(f.csi_m).toFixed(1)).join(''), class: 'series ' + cls, 'stroke-width': 1.5 }, svg);
+    for (const f of line) {
+      const g = el('g', {}, svg), cx = X(Math.max(0.003, f.small_power[11])), cy = Y(f.csi_m);
+      el('rect', { x: cx - 3.5, y: cy - 3.5, width: 7, height: 7, rx: 1, class: 'mark ' + cls }, g);
+      const hit = el('circle', { cx, cy, r: 12, class: 'hit' }, g);
+      hoverable(hit, [[f.csi_m.toFixed(4) + ' CSI-M', `${name}, gain ${f.gain}`], [pct(f.small_power[11]) + ' fine-scale power', f4(f.diff_vs_ef) + ' CSI-M vs Earthformer']], g);
+    }
+  }
+  const sel = (DATA.frontier_selection || []).find(r => r.subset === 'all validation events' && r.base === 'Earthformer');
+  const chosen = sel && fr.find(f => f.key === sel.key);
+  if (chosen && !narrow) {
+    const cx = X(Math.max(0.003, chosen.small_power[11])), cy = Y(chosen.csi_m);
+    el('line', { x1: cx, x2: cx + 10, y1: cy - 5, y2: cy - 22, class: 'ref', opacity: 0.7 }, svg);
+    el('text', { x: cx + 12, y: cy - 24, class: 'lab' }, svg, `gain ${chosen.gain}, chosen on validation: ${f4(chosen.diff_vs_ef)}`);
+  }
+  const labelled = DATA.text.frontier_labels || {};
+  for (const p of pts) {
+    const g = el('g', {}, svg), cx = X(p.x), cy = Y(p.y), cls = 'mark c-t' + p.track;
+    if (p.track === 2) el('rect', { x: cx - 4.5, y: cy - 4.5, width: 9, height: 9, rx: 1.5, class: cls }, g);
+    else if (p.track === 3) el('path', { d: `M${cx},${cy - 6.5}L${cx + 6.5},${cy}L${cx},${cy + 6.5}L${cx - 6.5},${cy}Z`, class: cls }, g);
+    else el('circle', { cx, cy, r: 5, class: cls }, g);
+    const hit = el('circle', { cx, cy, r: 12, class: 'hit' }, g);
+    hoverable(hit, [[p.y.toFixed(4) + ' CSI-M', p.label], [pct(p.x) + ' fine-scale power', TRACK[p.track]]], g);
+    if (labelled[p.k] && !narrow) { const [dx, dy, anchor, text] = labelled[p.k]; el('text', { x: cx + dx, y: cy + dy, class: 'lab', 'text-anchor': anchor || 'start' }, svg, text || p.label); }
+  }
+  legend('frontier-legend', [['c-t1', 'Track 1 models', 'dot'], ['c-t2', 'Track 2 loss and calibration (squares)', 'dot'], ['c-t3', 'Track 3 hints and texture (diamonds)', 'dot'], ['c-ink', 'Earthformer + advected detail, gain 0 to 1', 'line'], ['c-t2s', 'Same on quantile-mapped Earthformer', 'line']]);
+}
+
+function lineChart(id, series, opt) {
+  if (!series.length) { $(id).textContent = 'The test-set scores are not available yet.'; return; }
+  const [svg, W, H] = canvas(id, opt.h || 290);
+  const m = { l: 46, r: W < 420 ? 16 : (opt.right || 120), t: 12, b: 40 };
+  const xs = opt.x, ally = series.flatMap(s => s.y.filter(v => v !== null));
+  const y0 = opt.y0 ?? Math.floor(Math.min(...ally) * 20) / 20, y1 = opt.y1 ?? Math.ceil(Math.max(...ally) * 20) / 20;
+  const X = lin(xs[0], xs[xs.length - 1], m.l, W - m.r), Y = lin(y0, y1, H - m.b, m.t);
+  const grid = el('g', { class: 'grid' }, svg), axis = el('g', { class: 'axis' }, svg);
+  for (const v of niceTicks(y0, y1, 5)) { el('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v) }, grid); el('text', { x: m.l - 7, y: Y(v) + 4, 'text-anchor': 'end' }, axis, opt.yfmt ? opt.yfmt(v) : v.toFixed(2)); }
+  for (const v of (opt.xticks || xs)) el('text', { x: X(v), y: H - m.b + 16, 'text-anchor': 'middle' }, axis, opt.xfmt ? opt.xfmt(v) : String(v));
+  el('line', { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b }, axis);
+  if (opt.ref !== undefined) el('line', { x1: m.l, x2: W - m.r, y1: Y(opt.ref), y2: Y(opt.ref), class: 'ref' }, svg);
+  el('text', { x: (m.l + W - m.r) / 2, y: H - 4, 'text-anchor': 'middle', class: 'title' }, svg, opt.xlabel);
+  const ends = [];
+  for (const s of series) {
+    const pts = xs.map((x, i) => [x, s.y[i]]).filter(([, y]) => y !== null);
+    el('path', { d: pts.map(([x, y], i) => (i ? 'L' : 'M') + X(x).toFixed(1) + ',' + Y(y).toFixed(1)).join(''), class: 'series ' + s.cls }, svg);
+    const [lx, ly] = pts[pts.length - 1];
+    el('circle', { cx: X(lx), cy: Y(ly), r: 4, class: 'mark ' + s.cls }, svg);
+    ends.push({ x: X(lx), y: Y(ly), label: s.label });
+  }
+  if (W >= 420) endLabels(svg, ends);
+  crosshair(svg, W, m, H, xs, X, (i) => [[opt.xfmt ? opt.xfmt(xs[i]) : String(xs[i]), opt.xlabel]].concat(series.map(s => [s.y[i] === null ? '—' : (opt.tipfmt ? opt.tipfmt(s.y[i]) : s.y[i].toFixed(4)), s.label])));
+}
+
+function leadChart() {
+  const leads = Array.from({ length: 12 }, (_, i) => 5 * (i + 1));
+  const ser = [['persistence', 'c-t0s', 'Persistence'], ['optical_flow', 'c-t0', 'Optical flow'], ['fc_original', 'c-t1s', 'FlowCastNet'], ['ef_original', 'c-t1x', 'Earthformer']]
+    .filter(([k]) => T(k)).map(([k, cls, label]) => ({ cls, label, y: T(k).csi_m_lead }));
+  lineChart('lead', ser, { x: leads, xlabel: 'Lead time (min)', xticks: [5, 15, 30, 45, 60], right: 96 });
+  legend('lead-legend', ser.map(s => [s.cls, s.label, 'line']));
+}
+
+function biasChart() {
+  const th = ['16', '74', '133', '160', '181', '219'], idx = th.map((_, i) => i);
+  const ser = DATA.text.bias_series.filter(([k]) => T(k)).map(([k, cls, label]) => ({ cls, label, y: th.map(t => T(k).bias[t]) }));
+  const ally = ser.flatMap(s => s.y);
+  lineChart('bias', ser, { x: idx, xfmt: (i) => '≥ ' + th[i], xlabel: 'VIL threshold', ref: 1, y0: 0, y1: Math.max(1.3, Math.ceil(Math.max(0, ...ally) * 10) / 10), tipfmt: (v) => v.toFixed(2) + ' frequency bias', right: 180 });
+  legend('bias-legend', ser.map(s => [s.cls, s.label, 'line']));
+}
+
+function heatChart() {
+  const sp = DATA.spectra;
+  if (!sp) { $('heat').textContent = 'Run frontier.py to compute the spectral correlations.'; return; }
+  const wl = sp.wavelength_km;
+  const bands = [[192, 96], [96, 48], [48, 24], [24, 12], [12, 6], [6, 3]];
+  const bandIdx = bands.map(([hi, lo]) => wl.map((w, i) => (w !== null && w <= hi && w > lo) ? i : -1).filter(i => i >= 0));
+  const leads = [0, 2, 5, 8, 11];
+  const names = [['advected', 'Advected last frame'], ['earthformer', 'Earthformer']];
+  const box = $('heat'), W0 = Math.max(300, box.clientWidth || 560), stacked = W0 < 520;
+  const m = { l: 58, t: 22 }, ch = 26, gap = 24;
+  const cw = stacked ? (W0 - m.l - 4) / bands.length : (W0 - m.l - gap - 4) / (2 * bands.length);
+  const panelH = m.t + ch * leads.length + 22;
+  const [svg, W, H] = canvas('heat', (stacked ? 2 * panelH : panelH) + 22);
+  names.forEach(([key, title], p) => {
+    const ox = stacked ? m.l : m.l + p * (cw * bands.length + gap), oy = stacked ? p * panelH : 0;
+    el('text', { x: ox, y: oy + 14, class: 'lab' }, svg, title);
+    leads.forEach((li, r) => {
+      if (p === 0 || stacked) el('text', { x: m.l - 8, y: oy + m.t + r * ch + ch / 2 + 4, 'text-anchor': 'end' }, svg, '+' + (5 * (li + 1)) + ' min');
+      bandIdx.forEach((ids, j) => {
+        const row = sp.correlation[key][li], v = ids.reduce((s, i) => s + row[i], 0) / ids.length;
+        const x = ox + j * cw, y = oy + m.t + r * ch;
+        const rect = el('rect', { x: x + 1, y: y + 1, width: cw - 2, height: ch - 2, rx: 2 }, svg);
+        rect.style.fill = `color-mix(in oklab, var(--heat-hi) ${Math.round(Math.max(0, Math.min(1, v)) * 100)}%, var(--heat-lo))`;
+        const t = el('text', { x: x + cw / 2, y: y + ch / 2 + 4, 'text-anchor': 'middle', 'font-size': 10 }, svg, v.toFixed(2));
+        t.style.fill = v > 0.55 ? 'var(--surface)' : 'var(--ink)';
+        t.style.pointerEvents = 'none';
+        hoverable(rect, [[v.toFixed(3) + ' correlation', `${title}, ${bands[j][1]}–${bands[j][0]} km wavelengths, +${5 * (li + 1)} min`]]);
+      });
+    });
+    bands.forEach(([hi, lo], j) => el('text', { x: ox + j * cw + cw / 2, y: oy + m.t + leads.length * ch + 13, 'text-anchor': 'middle', 'font-size': 9.5 }, svg, `${lo}–${hi}`));
+  });
+  el('text', { x: (m.l + W) / 2, y: H - 4, 'text-anchor': 'middle', class: 'title' }, svg, 'Wavelength band (km)');
+}
+
+function psdChart() {
+  const wl = DATA.wavelength_km;
+  const src = (k) => k.startsWith('frontier:') ? (DATA.frontier || []).find(f => f.key === k.slice(9)) : T(k);
+  const ser = DATA.text.psd_series.filter(([k]) => src(k));
+  if (!wl || !ser.length) { $('psd').textContent = 'The test-set spectra are not available yet.'; return; }
+  const keep = wl.map((w, i) => (w !== null && w >= 2.5 && w <= 200) ? i : -1).filter(i => i >= 0);   // 200 km (left) to 2.5 km (right)
+  const xs = keep.map(i => wl[i]);
+  const series = ser.map(([k, cls, label]) => ({ cls, label, y: keep.map(i => Math.max(0.003, src(k).psd_ratio_60[i])) }));
+  const [svg, W, H] = canvas('psd', 290);
+  const m = { l: 46, r: W < 420 ? 16 : 140, t: 12, b: 40 };
+  const X = logS(200, 2.5, m.l, W - m.r), Y = logS(0.003, 2, H - m.b, m.t);
+  const grid = el('g', { class: 'grid' }, svg), axis = el('g', { class: 'axis' }, svg);
+  for (const v of [0.01, 0.03, 0.1, 0.3, 1]) { el('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v) }, grid); el('text', { x: m.l - 7, y: Y(v) + 4, 'text-anchor': 'end' }, axis, pct(v)); }
+  for (const v of [128, 64, 32, 16, 8, 4]) el('text', { x: X(v), y: H - m.b + 16, 'text-anchor': 'middle' }, axis, String(v));
+  el('line', { x1: m.l, x2: W - m.r, y1: Y(1), y2: Y(1), class: 'ref' }, svg);
+  el('text', { x: (m.l + W - m.r) / 2, y: H - 4, 'text-anchor': 'middle', class: 'title' }, svg, 'Wavelength (km, log scale)');
+  const ends = [];
+  for (const s of series) {
+    el('path', { d: xs.map((x, i) => (i ? 'L' : 'M') + X(x).toFixed(1) + ',' + Y(s.y[i]).toFixed(1)).join(''), class: 'series ' + s.cls }, svg);
+    const ex = X(xs[xs.length - 1]), ey = Y(s.y[s.y.length - 1]);
+    el('circle', { cx: ex, cy: ey, r: 4, class: 'mark ' + s.cls }, svg);
+    ends.push({ x: ex, y: ey, label: s.label });
+  }
+  if (W >= 420) endLabels(svg, ends);
+  crosshair(svg, W, m, H, xs, X, (i) => [[xs[i].toFixed(1) + ' km', 'wavelength']].concat(series.map(s => [pct(s.y[i]), s.label])));
+  legend('psd-legend', series.map(s => [s.cls, s.label, 'line']));
+}
+
+const CHARTS = [frontierChart, leadChart, biasChart, heatChart, psdChart];
+function renderCharts() { for (const draw of CHARTS) { try { draw(); } catch (e) { console.error(draw.name, e); } } }
+renderCharts();
+let lastWidth = window.innerWidth, timer = null;
+window.addEventListener('resize', () => { clearTimeout(timer); timer = setTimeout(() => { if (window.innerWidth !== lastWidth) { lastWidth = window.innerWidth; renderCharts(); } }, 150); });
+</script>
+

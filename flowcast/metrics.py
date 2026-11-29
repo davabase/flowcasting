@@ -5,9 +5,6 @@ every pixel and sample before dividing, per threshold and lead time. CSI-M is th
 six standard SEVIR VIL thresholds. Pooled variants max-pool both fields first, which rewards
 forecasts that put storms in roughly the right place (scale-aware verification).
 """
-import json
-
-import numpy as np
 import torch
 import torch.nn.functional as F
 
@@ -75,8 +72,3 @@ def summary_row(result):
     row['MSE(1e-3)'] = o['mse'] * 1e3
     row['MAE(1e-3)'] = o['mae'] * 1e3
     return row
-
-
-def save(path, results):
-    with open(path, 'w') as f:
-        json.dump(results, f, indent=1)

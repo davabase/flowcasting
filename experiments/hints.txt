@@ -1,0 +1,33 @@
+# Hint study (hint_queue.py): CorridorKey-style run-time hints + texture without a GAN. name | kind:args
+# Hints (flowcast/hints.py): DIS optical flow, real radar texture carried along it, inflow mask, structure-tensor orientation.
+cache_ef        | cache:--base earthformer-pretrained --out data/cache/ef
+# 1. Use a matched control initialized from the same checkpoint and trained with the same loss and seed.
+fc_nohint       | train:--arch flowcast --init-from runs/flowcast/best.pt --batch 4 --lr 1e-4 --warmup 200 --workers 6 --steps 5000 --loss wmse:1,ftversky:1
+fc_hint         | train:--arch flowcast --init-from runs/flowcast/best.pt --batch 4 --lr 1e-4 --warmup 200 --workers 6 --steps 5000 --loss wmse:1,ftversky:1 --hints
+# 2. Deterministic texture transfer on frozen Earthformer: smooth gain x real advected texture, non-adversarial losses.
+ef_hinttex      | hint:--arch hinttex --steps 6000 --loss lpwmse:1,ftversky:1,loe:1
+# Same, with gain and correction low-passed (sigma 4 km): ef_hinttex drew a regular 8 km dot grid with its 1/4-res
+# correction wherever the texture hint was empty, to satisfy the texture loss. Smooth maps cannot.
+ef_hinttex_s    | hint:--arch hinttex --steps 6000 --loss lpwmse:1,ftversky:1,loe:1 --smooth 4
+# sigma 4 was not enough: c moved to 12-16 km spots. Correction low-passed at sigma 8 (scales above ~30 km only).
+ef_hinttex_c    | hint:--arch hinttex --steps 6000 --loss lpwmse:1,ftversky:1,loe:1 --smooth 4 --corr-smooth 8
+# 3. The previous GAN refiner (focal Tversky inside), same cached data, with and without hints.
+ef_gan_hint     | refine:--base earthformer-pretrained --cache data/cache/ef --hints --tversky 1 --steps 6000
+ef_gan_nohint   | refine:--base earthformer-pretrained --cache data/cache/ef --tversky 1 --steps 6000
+# 4. Flow matching instead of a GAN, with and without hints (same network, same data, same steps).
+ef_hintdiff     | hint:--arch hintdiff --steps 25000 --workers 3
+ef_diff_nohint  | hint:--arch hintdiff --steps 25000 --workers 3 --no-hints
+# 5. Sampling knobs on the hinted flow-matching model, no retraining: lower noise temperature (samples nearer the
+#    conditional mean), and the mean of 4 samples (a deterministic forecast from the generator, for skill).
+ef_hintdiff_t07  | eval:runs/audited/hint/ef_hintdiff/last.pt?temp=0.7
+ef_hintdiff_ens4 | eval:runs/audited/hint/ef_hintdiff/last.pt?ens=4
+# 6. Scale split, no training: Earthformer above ~16 km + the hinted flow-matching sample's detail below
+#    (like blend_oft from the loss study, with generated texture instead of optical-flow-advected radar).
+blend_diff       | eval:blend:earthformer-pretrained|runs/audited/hint/ef_hintdiff/last.pt
+# 7. HintTex with the texture detail faded out over 10 km inside the inflow edge (inference only): the raw texture hint
+#    stops abruptly where trajectories leave the domain, and its high-pass drew a thin line there.
+ef_hinttex_cf    | eval:runs/audited/hint/ef_hinttex_c/last.pt?feather=10
+# 8. Low-passing never stopped the correction from drawing spots where the hint is empty (at sigma 8 it raised its raw
+#    amplitude to beat the filter). Route the oriented-energy loss into the texture term only: the correction is trained
+#    by the storm-scale anchor and focal Tversky alone, so nothing can earn texture credit without real texture.
+ef_hinttex_d     | hint:--arch hinttex --steps 6000 --loss lpwmse:1,ftversky:1,loe:1 --smooth 4 --corr-smooth 8 --feather 10 --tex-gain-only
