@@ -20,7 +20,7 @@ from flowcast import baselines
 from flowcast.optical_flow import optical_flow
 from flowcast.pysteps import pysteps
 from flowcast.data import IN_FRAMES, OUT_FRAMES, iter_test_blocks, iter_val_blocks
-from flowcast.metrics import Scores, summary_row
+from flowcast.metrics import THRESHOLDS, Scores, summary_row
 from flowcast.sharpness import Sharpness, sharp_row
 
 CHUNK = 4   # windows per GPU batch (inference + scoring stay well under the VRAM cap)
@@ -29,7 +29,9 @@ NAMES = {'persistence': 'Persistence', 'optical_flow': 'Optical flow', 'flowcast
 
 
 def per_sample(pred, target):
-    """Per-sample CSI at 74/133 (all leads pooled) and MSE, for picking showcase cases."""
+    """Per-window scores: CSI at 74/133 (all leads pooled) and MSE for picking showcase cases, plus the
+    hit / miss / false-alarm counts (window, threshold, lead) at full resolution. Summing the counts over any
+    subset of windows reproduces the pooled CSI-M of that subset, so subsets and event bootstraps need no rerun."""
     out = {}
     for t in (74, 133):
         a, b = pred >= t, target >= t
@@ -37,6 +39,14 @@ def per_sample(pred, target):
         out[f'csi{t}'] = (h / ((a | b).sum(dim=(1, 2, 3)).float().clamp(min=1))).cpu().numpy()
         out[f'cover{t}'] = b.float().mean(dim=(1, 2, 3)).cpu().numpy()
     out['mse'] = (((pred - target) / 255) ** 2).mean(dim=(1, 2, 3)).cpu().numpy()
+    counts = {'hits': [], 'misses': [], 'false_alarms': []}
+    for t in THRESHOLDS:
+        a, b = pred >= t, target >= t
+        counts['hits'].append((a & b).sum(dim=(2, 3)))
+        counts['misses'].append((~a & b).sum(dim=(2, 3)))
+        counts['false_alarms'].append((a & ~b).sum(dim=(2, 3)))
+    for name, values in counts.items():
+        out[name] = torch.stack(values, 1).to(torch.int32).cpu().numpy()      # (B, thresholds, leads)
     return out
 
 

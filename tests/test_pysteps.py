@@ -1,4 +1,5 @@
 """Check the adapter's motion convention and boundary handling on known translations."""
+import importlib.util
 import unittest
 
 import numpy as np
@@ -6,6 +7,7 @@ import numpy as np
 from flowcast.pysteps import pysteps
 
 
+@unittest.skipUnless(importlib.util.find_spec('pysteps'), 'pysteps is not installed (see requirements.txt)')
 class PystepsBaselineTests(unittest.TestCase):
     def test_empty_field(self):
         inputs = np.zeros((1, 13, 96, 96), dtype=np.uint8)
