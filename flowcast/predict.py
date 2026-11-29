@@ -95,7 +95,8 @@ class TextureInjected(torch.nn.Module):
 
 
 class OpticalFlowModel(torch.nn.Module):
-    """Optical-flow extrapolation (flowcast.optical_flow, CPU) behind the model interface, for use in a ScaleBlend."""
+    """Original DIS extrapolation with zero inflow (the legacy settings of optical_flow_valid, CPU) behind the model
+    interface, for use in a ScaleBlend. The blends in the sharpening and hint studies were scored with it."""
 
     def __init__(self):
         super().__init__()

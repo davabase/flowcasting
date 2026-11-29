@@ -59,11 +59,118 @@ def read_log(run):
     return [r for r in log if 'loss' in r], [r for r in log if 'val_csi_m' in r]
 
 
+def cuda_comparison_section(res, out):
+    """Measured CUDA comparison is separate from historical model scorecards."""
+    from html import escape
+    path = res / 'cuda_comparison.json'
+    if not path.exists():
+        return ''
+    data = json.loads(path.read_text(encoding='utf-8'))
+    protocol, hardware, methods = data['protocol'], data['hardware'], data['methods']
+    names = ['Python / OpenCV', 'CUDA']
+    display_names = {'Python / OpenCV': 'CPU (Python / OpenCV)', 'CUDA': 'CUDA'}
+    ref = methods[names[0]]
+    import matplotlib.pyplot as plt
+    figure_dir = out / 'figures'
+    figure_dir.mkdir(parents=True, exist_ok=True)
+    colors = ['#eb6834', '#2a78d6']
+    fig, axes = plt.subplots(1, 3, figsize=(14, 4), layout='constrained')
+    labels = ['CPU', 'CUDA']
+    for axis, mode, title in zip(axes[:2], ['single', 'batch'], ['Single-window latency', 'Batch computation per window']):
+        values = [methods[name][mode]['mean_ms_per_window'] for name in names]
+        bars = axis.bar(labels, values, color=colors)
+        axis.bar_label(bars, labels=[f'{v:.1f} ms' for v in values], padding=4)
+        axis.set_ylim(0, max(values)*1.2)
+        axis.set_ylabel('Warm wall time (ms, lower is better)')
+        axis.set_title(title)
+    leads = np.arange(1, protocol['leads']+1)*5
+    for name, color in zip(names, colors):
+        axes[2].plot(leads, methods[name]['metrics']['per_lead']['csi_m'][0], label=display_names[name], color=color)
+    axes[2].set(xlabel='Lead time (minutes)', ylabel='CSI-M (higher is better)', title='Matched forecast skill')
+    axes[2].legend(fontsize=8)
+    fig.savefig(figure_dir / 'cuda_performance.png', dpi=140)
+    plt.close(fig)
+    accuracy, timings, stages, latency = [], [], [], []
+    for name in names:
+        record = methods[name]
+        label = display_names[name]
+        row = table_row(record['metrics'])
+        delta = record.get('difference_from_python', {})
+        accuracy.append('<tr><th>' + escape(label) + '</th>' + ''.join(
+            f'<td>{value:.5f}</td>' for value in (row['csi_m'], row['csi133'], row['csi219'], row['pool16'], row['mse']))
+            + f'<td>{delta.get("forecast_mae_encoded", 0):.4f}</td></tr>')
+        single, batch = record['single'], record['batch']
+        timings.append('<tr><th>' + escape(label) + '</th>' + ''.join(
+            f'<td>{value:.2f}</td>' for value in (
+                single['mean_ms_per_window'],
+                batch['mean_ms_per_window'], batch['windows_per_second'],
+                ref['single']['mean_ms_per_window']/single['mean_ms_per_window'],
+                ref['batch']['mean_ms_per_window']/batch['mean_ms_per_window'])) + '</tr>')
+        latency.append(f'<tr><th>{escape(label)}</th><td>{single["median_ms_per_window"]:.2f}</td>'
+                       f'<td>{single["p95_ms_per_window"]:.2f}</td></tr>')
+        if 'cuda_event_mean_ms' in single:
+            stage = single['cuda_event_mean_ms']
+            stages.append('<tr><th>' + escape(label) + '</th>' + ''.join(
+                f'<td>{stage[k]:.3f}</td>' for k in ('upload_ms', 'motion_ms', 'evolution_ms', 'download_ms')) + '</tr>')
+    figure = res / 'figures/cuda_comparison.png'
+    image = ''
+    if figure.exists():
+        (out / 'figures').mkdir(parents=True, exist_ok=True)
+        shutil.copy2(figure, out / 'figures/cuda_comparison.png')
+        image = '<figure><img src="figures/cuda_comparison.png" alt="Matched ground truth, CPU and CUDA forecasts"><figcaption>Identical observations and targets for SEVIR test window 302.</figcaption></figure>'
+    data['methods'] = {name: methods[name] for name in names}
+    (out / 'cuda_comparison.json').write_text(json.dumps(data, indent=2), encoding='utf-8')
+    shape = ' × '.join(map(str, protocol['shape']))
+    full = protocol['quality_windows'] == protocol['official_test_windows']
+    coverage = ('all ' if full else 'a fixed subset of ') + f'{protocol["quality_windows"]:,}'
+    return f'''<section class="section" aria-labelledby="cuda-title" id="cuda-comparison">
+<header><h2 id="cuda-title">CPU vs CUDA optical flow</h2>
+<p>Fresh paired evaluation on {coverage} official test windows at {shape} pixels, with
+{protocol['input_frames']} observations and {protocol['leads']} forecast leads. All modes use the selected
+multi-gap configuration. CUDA runs on {escape(hardware['gpu'])}.</p></header>
+<p>The full CUDA path runs image pyramids, dense inverse search, refinement, confidence weighting, trajectory alignment,
+motion fusion, growth, Gaussian filtering and advection on the GPU. Its parallel propagation and refinement differ
+from the CPU implementation's OpenCV DIS, so forecasts are measured separately.</p>
+<div class="table-wrap"><table><thead><tr><th>Implementation</th><th>CSI-M ↑</th><th>CSI ≥ 133 ↑</th>
+<th>CSI ≥ 219 ↑</th><th>Pool16 ↑</th><th>MSE ×10⁻³ ↓</th><th>MAE vs Python (encoded)</th></tr></thead>
+<tbody>{''.join(accuracy)}</tbody></table></div>
+<h3>Computation time, including CPU/GPU transfers</h3>
+<p>Warm timings repeat {len(protocol['timing_indices'])} fixed, evenly spaced test windows {protocol['repeats']} times.
+Inputs start in NumPy; forecast and motion finish in NumPy. Disk I/O, scoring, compilation and initial context setup are
+excluded. Each CUDA call synchronizes before the wall clock stops. Python uses {protocol['cpu_workers']} workers and
+one OpenCV thread per worker. Batch throughput uses {protocol['batch']} windows per call; CUDA currently processes
+those windows sequentially while solving their motion pairs and pixels in parallel.</p>
+<div class="table-wrap"><table><thead><tr><th>Implementation</th><th>Single mean ms</th>
+<th>Batch mean ms/window</th><th>Batch windows/s</th><th>Single speedup ×</th><th>Batch speedup ×</th>
+</tr></thead><tbody>{''.join(timings)}</tbody></table></div>
+<details><summary>GPU stage times and measurement provenance</summary>
+<div class="table-wrap"><table><thead><tr><th>Implementation</th><th>Single median ms</th><th>Single p95 ms</th>
+</tr></thead><tbody>{''.join(latency)}</tbody></table></div>
+<p>CUDA-event means for the single-window runs, in milliseconds. Event intervals include stream idle gaps between host launches.
+Context and workspace initialization are excluded from the warm comparison; their observed times are in the JSON.</p>
+<div class="table-wrap"><table><thead><tr><th>Implementation</th><th>Upload</th><th>GPU motion</th>
+<th>GPU evolution/advection</th><th>Download</th></tr></thead><tbody>{''.join(stages)}</tbody></table></div>
+<p>{escape(hardware['cpu'])}; {hardware['logical_cpus']} logical CPUs; OpenCV {escape(hardware['opencv'])};
+CUDA runtime {hardware['cuda_runtime']}. Recorded {escape(data['created_utc'])}.</p>
+<p>Quality input/target SHA-256: <code>{protocol['quality_input_target_sha256']}</code>.
+Raw timings, exact indices, configurations, source hashes, initialization measurements and per-lead metrics:
+<a href="cuda_comparison.json">download measured results</a>. Timings are local observations under desktop load,
+not portable hardware guarantees.</p></details>
+<figure><img src="figures/cuda_performance.png" alt="Measured single-window and batch computation times, and matched CSI-M by lead time"></figure>
+{image}
+<pre>cd flowcasting_cuda
+xmake f -m release --vs=2022
+xmake
+cd ..
+.\\.venv\\Scripts\\python.exe benchmark_optical_flow_cuda.py
+.\\.venv\\Scripts\\python.exe build_report.py</pre></section>'''
+
+
 def baseline_report(res, metrics):
     """Build a measured comparison when trained-model artifacts are unavailable."""
     from html import escape
     from flowcast import baselines, viz
-    from flowcast.optical_flow import optical_flow
+    from flowcast.optical_flow import config_from_result, optical_flow
     from flowcast.pysteps import pysteps
     from flowcast.data import IN_FRAMES, read_test_samples
     from flowcast.metrics import summary_row
@@ -80,6 +187,8 @@ def baseline_report(res, metrics):
     for method, row in rows.items():
         table += f'<tr><th>{escape(method)}</th>' + ''.join(f'<td>{row[k]:.4f}</td>' for k in keys) + '</tr>'
     config = escape(json.dumps(metrics.get('Pysteps LK', {}).get('configuration', {}), indent=2))
+    cuda_section = cuda_comparison_section(res, out)
+    optical_config = escape(json.dumps(metrics.get('Optical flow', {}).get('configuration', {}), indent=2))
     comparison = ''
     if 'Pysteps LK' in rows and 'Optical flow' in rows:
         delta = rows['Pysteps LK']['CSI-M'] - rows['Optical flow']['CSI-M']
@@ -96,7 +205,8 @@ def baseline_report(res, metrics):
         fields = {'Ground truth': truth[0]}
         for name, method in [('Pysteps LK', pysteps), ('Optical flow', optical_flow)]:
             if name in metrics:
-                fields[name] = method(inputs)[0][0]
+                settings = {'config': config_from_result(metrics[name])} if name.startswith('Optical flow') else {}
+                fields[name] = method(inputs, **settings)[0][0]
         if 'Persistence' in metrics:
             fields['Persistence'] = baselines.persistence(inputs)[0]
         viz.forecast_grid(out / 'comparison.png', inputs[0], fields,
@@ -112,9 +222,10 @@ img{{width:100%}}pre{{background:#f2f4f6;padding:20px;overflow:auto}}.table{{ove
 <p>All methods scored on the same {next(iter(counts)):,} official SEVIR test windows, in dataset order.
 Each window supplies 13 observed VIL frames and 12 target frames at 5-minute intervals on the original 384 × 384 grid.</p>
 <p>Pysteps uses Lucas–Kanade motion from the last four observations (three consecutive pairs), followed by
-deterministic semi-Lagrangian extrapolation. DIS uses the existing three-pair average and OpenCV advection.
-Persistence repeats the last observation. Both flow methods receive the same recent context and fill incoming
-areas outside the image with zero. Forecasts are rounded to uint8 before scoring.</p>
+deterministic semi-Lagrangian extrapolation with zero outside the image. FlowCast Optical Flow uses OpenCV DIS
+motion and semi-Lagrangian advection with configurable alignment, reliability weighting, smoothing, damped
+growth/decay and scale-dependent detail persistence. Its exact settings, including boundary handling, are recorded
+below. Persistence repeats the last observation. Forecasts are rounded to uint8 before scoring.</p>
 <p>Inputs remain encoded VIL (0–255); no rain-rate conversion, logarithmic transform, stochastic STEPS ensemble,
 or parameter tuning on the test set is used. This measures optical flow extrapolation on this benchmark.</p>
 <div class="table"><table>{table}</table></div>
@@ -125,9 +236,11 @@ before division. Pool4/16 use max pooling. MSE and MAE use VIL divided by 255. H
 {showcase}
 <p>ML model comparisons are pending: this checkout has no saved model checkpoints or prior evaluation outputs.
 Published scores are not substituted for local measurements.</p>
+{cuda_section}
 <h2>Reproduce</h2><pre>python evaluate.py --methods persistence,optical_flow,pysteps --device cpu
 python build_report.py</pre>
 <h2>Pysteps configuration</h2><pre>{config}</pre>
+<h2>FlowCast Optical Flow configuration</h2><pre>{optical_config}</pre>
 <p>References: <a href="https://pysteps.readthedocs.io/en/stable/auto_examples/plot_optical_flow.html">Pysteps optical flow</a>;
 <a href="https://pysteps.readthedocs.io/en/stable/generated/pysteps.extrapolation.semilagrangian.extrapolate.html">extrapolation API</a>.
 Full per-lead metrics and per-window scores are saved beside this report in the results directory.</p></html>'''
@@ -253,14 +366,23 @@ def main():
     labels = ['Storm A', 'Storm B', 'Storm C', 'Moderate']
     for n, c in enumerate(cases):
         meta = test_meta.iloc[c['index']]
-        scores = ' · '.join(f'{m} {c["csi74"][m]:.2f}' for m in methods if m in c['csi74'])
-        cases_out.append({
+        case_methods = list(methods)
+        if c.get('cuda_visuals'):
+            case_methods.insert(case_methods.index('Optical flow') + 1, 'Optical flow CUDA')
+        scores = ' · '.join(f'{m} {c["csi74"][m]:.2f}' for m in case_methods if m in c['csi74'])
+        location = (f'<strong>Test window #{c["index"]}</strong> · {meta.time_utc} UTC · '
+                    f'{meta.llcrnrlat:.1f}–{meta.urcrnrlat:.1f}°N, {abs(meta.urcrnrlon):.1f}–{abs(meta.llcrnrlon):.1f}°W')
+        case = {
             'index': c['index'], 'label': labels[n] if n < len(labels) else f'Case {n}',
             'gif': f'figures/case{n}.gif', 'png': f'figures/case{n}.png',
-            'caption': (f'<strong>Test window #{c["index"]}</strong> · {meta.time_utc} UTC · '
-                        f'{meta.llcrnrlat:.1f}–{meta.urcrnrlat:.1f}°N, {abs(meta.urcrnrlon):.1f}–{abs(meta.llcrnrlon):.1f}°W · '
-                        f'CSI ≥ 74 on this window: {scores}'),
-        })
+            'caption': f'{location} · CSI ≥ 74 on this window: {scores}',
+            'visual_methods': c.get('visual_methods', case_methods),
+        }
+        if c.get('cuda_visuals'):
+            case.update(cuda_gif=f'figures/case{n}_cuda.gif', cuda_png=f'figures/case{n}_cuda.png',
+                        cuda_caption=f'{location} · CSI ≥ 74: Python {c["csi74"]["Optical flow"]:.2f}'
+                                     f' · CUDA {c["csi74"]["Optical flow CUDA"]:.2f}')
+        cases_out.append(case)
 
     ef_list = [
         '<strong>Cuboid attention.</strong> The 13 input frames are encoded as one space-time block. Attention runs inside '
@@ -318,8 +440,10 @@ def main():
         f'GPU: {config.get("gpu", "not recorded")}; PyTorch {config.get("torch", "not recorded")}. '
         f'bf16 with a per-process VRAM cap. FlowCastNet peaked at '
         f'{max(r["peak_vram_gb"] for r in train_rows):.1f} GB at about {sps:.0f} windows per second.',
-        'FlowCast Optical Flow (our in-house model): OpenCV DIS flow averaged over the last three frame pairs, then semi-Lagrangian '
-        'extrapolation (the same idea as operational systems such as pySTEPS).',
+        'FlowCast Optical Flow (our in-house model): OpenCV DIS motion with semi-Lagrangian extrapolation. '
+        + ('Recorded configuration: ' + json.dumps(metrics['Optical flow']['configuration'])
+           if 'configuration' in metrics['Optical flow'] else
+           'These historical scores predate configuration recording; reevaluate to record exact settings.'),
     ]
     if 'Pysteps LK' in metrics:
         train_list.append('pySTEPS LK (external optical flow baseline): four recent VIL frames, Lucas–Kanade motion, deterministic semi-Lagrangian '
@@ -405,11 +529,16 @@ def main():
     data = report_labels(data)
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / 'figures').mkdir(exist_ok=True)
-    for f in ['anatomy.png'] + (['rollout.gif'] if rollout else []) + [f'case{n}.{e}' for n in range(len(cases)) for e in ('gif', 'png')]:
+    case_figures = [f'case{n}{suffix}.{ext}' for n, c in enumerate(cases)
+                    for suffix in (('', '_cuda') if c.get('cuda_visuals') else ('',))
+                    for ext in ('gif', 'png')]
+    for f in ['anatomy.png'] + (['rollout.gif'] if rollout else []) + case_figures:
         shutil.copy(RES / 'figures' / f, OUT / 'figures' / f)
     template = Path('report/template.html').read_text(encoding='utf-8')
     payload = json.dumps(data, ensure_ascii=False).replace('<', '\\u003c')
-    (OUT / 'index.html').write_text(template.replace('/*__DATA__*/', payload), encoding='utf-8')
+    html = template.replace('/*__DATA__*/', payload).replace(
+        '<!--__CUDA_COMPARISON__-->', cuda_comparison_section(RES, OUT))
+    (OUT / 'index.html').write_text(html, encoding='utf-8')
     print('Wrote', (OUT / 'index.html').resolve())
 
 

@@ -8,6 +8,7 @@ import pandas as pd
 import torch
 
 from .data import IN_FRAMES, OUT_FRAMES, WINDOW, _EventArray, load_manifest
+from .hints import MOTION_CONFIG
 from .optical_flow import backward_motion
 from .predict import source_record
 
@@ -83,7 +84,7 @@ class CachedWindows(_EventArray, torch.utils.data.Dataset):
                 x, b = x[:, :, ::-1], b[:, :, ::-1]
         x, b = np.ascontiguousarray(x), np.ascontiguousarray(b)
         if self.motion:
-            m = backward_motion(x[:IN_FRAMES]).transpose(2, 0, 1).copy()
+            m = backward_motion(x[:IN_FRAMES], config=MOTION_CONFIG).transpose(2, 0, 1).copy()
             return torch.from_numpy(x), torch.from_numpy(b), torch.from_numpy(m)
         return torch.from_numpy(x), torch.from_numpy(b), torch.empty(0)
 

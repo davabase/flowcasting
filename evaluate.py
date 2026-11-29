@@ -15,9 +15,10 @@ from pathlib import Path
 
 import numpy as np
 import torch
+import cv2
 
 from flowcast import baselines
-from flowcast.optical_flow import optical_flow
+from flowcast.optical_flow import configuration, load_config, optical_flow
 from flowcast.pysteps import pysteps
 from flowcast.data import IN_FRAMES, OUT_FRAMES, iter_test_blocks, iter_val_blocks
 from flowcast.metrics import THRESHOLDS, Scores, summary_row
@@ -25,7 +26,8 @@ from flowcast.sharpness import Sharpness, sharp_row
 
 CHUNK = 4   # windows per GPU batch (inference + scoring stay well under the VRAM cap)
 NAMES = {'persistence': 'Persistence', 'optical_flow': 'Optical flow', 'flowcast': 'FlowCastNet',
-         'earthformer': 'Earthformer', 'earthformer_ft': 'Earthformer FT', 'pysteps': 'Pysteps LK'}
+         'earthformer': 'Earthformer', 'earthformer_ft': 'Earthformer FT', 'pysteps': 'Pysteps LK',
+         'optical_flow_cuda': 'Optical flow CUDA'}
 
 
 def per_sample(pred, target):
@@ -64,7 +66,9 @@ def main():
     parser.add_argument('--models', default='', help='Extra checkpoints: "Display name=path,Other=path2"')
     parser.add_argument('--vram-gb', type=float, default=2.5)
     parser.add_argument('--duty', type=float, default=1.0, help='Fraction of wall time on the GPU (<1 throttles)')
+    parser.add_argument('--optical-flow-config', help='JSON overrides for FlowCast Optical Flow')
     args = parser.parse_args()
+    optical_config = load_config(args.optical_flow_config)
     methods = [m for m in args.methods.split(',') if m]     # --methods= scores only --models
     if any(m not in NAMES for m in methods):
         parser.error(f'Methods must be chosen from {list(NAMES)}')
@@ -75,6 +79,7 @@ def main():
     if not 0 < args.duty <= 1:
         parser.error('--duty must be in (0, 1]')
     torch.set_num_threads(args.threads)
+    cv2.setNumThreads(1)  # Optical flow already parallelizes independent windows.
     out_dir = Path(args.out or ('results' if args.split == 'test' else 'results/validation'))
     out_dir.mkdir(parents=True, exist_ok=True)
     metrics_path = out_dir / 'metrics.json'
@@ -90,6 +95,10 @@ def main():
         total_memory = torch.cuda.mem_get_info(device)[1]
         torch.cuda.set_per_process_memory_fraction(min(1.0, args.vram_gb * 1e9 / total_memory), device=device)
 
+    cuda_flow = None
+    if 'optical_flow_cuda' in methods:
+        from flowcast.optical_flow_cuda import CudaOpticalFlow
+        cuda_flow = CudaOpticalFlow()
     jobs = []   # (key, display name, model source or None)
     for method in methods:
         source = {'flowcast': args.checkpoint, 'earthformer': 'earthformer-pretrained',
@@ -126,7 +135,9 @@ def main():
             if args.limit is not None:
                 block = block[:args.limit - start]
             inputs, target = block[:, :IN_FRAMES], block[:, IN_FRAMES:]
-            fc = optical_flow(inputs)[0] if method == 'optical_flow' else None
+            fc = optical_flow(inputs, config=optical_config)[0] if method == 'optical_flow' else None
+            if method == 'optical_flow_cuda':
+                fc = cuda_flow.predict(inputs, config=optical_config)[0]
             if method == 'pysteps':
                 fc = pysteps(inputs)[0]
 
@@ -134,7 +145,7 @@ def main():
                 for i in range(0, len(inputs), chunk):
                     if method == 'persistence':
                         yield torch.as_tensor(baselines.persistence(inputs[i:i + chunk]), device=device)
-                    elif method in ('optical_flow', 'pysteps'):
+                    elif method in ('optical_flow', 'optical_flow_cuda', 'pysteps'):
                         yield torch.as_tensor(fc[i:i + chunk], device=device)
                     else:
                         yield forecast(model, inputs[i:i + chunk], batch=chunk)[0]['forecast']
@@ -167,6 +178,10 @@ def main():
         result['weights'] = weights
         result['torch'] = str(torch.__version__)
         result['device'] = torch.cuda.get_device_name(device) if device.startswith('cuda') else device
+        if method == 'optical_flow':
+            result['configuration'] = configuration(optical_config)
+        if method == 'optical_flow_cuda':
+            result['configuration'] = cuda_flow.configuration(optical_config)
         if method == 'pysteps':
             from importlib.metadata import version
             result['configuration'] = {

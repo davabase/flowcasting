@@ -22,9 +22,12 @@ import torch.nn.functional as F
 
 from .data import OUT_FRAMES
 from .losses import _lowpass
-from .optical_flow import backward_motion
+from .optical_flow import backward_motion, legacy_config
 
 TEXTURE_SIGMA = 12.0      # px: motion smoothing for the texture hint (rigid translation below ~30 km)
+# The plain average of the last three DIS pairs. Every hinted checkpoint and cache was trained with this motion,
+# so it stays fixed when the optical-flow baseline's defaults change.
+MOTION_CONFIG = legacy_config()
 HINT_CHANNELS = {'motion': 2, 'texture': OUT_FRAMES, 'valid': OUT_FRAMES, 'orientation': 3}
 
 
@@ -32,7 +35,7 @@ def motion_numpy(inputs, workers=8):
     """inputs uint8 (B, T, H, W) -> backward motion (B, 2, H, W) float32 in px per 5 min (DIS, CPU threads)."""
     inputs = np.asarray(inputs)
     with concurrent.futures.ThreadPoolExecutor(min(workers, len(inputs))) as pool:
-        flows = list(pool.map(lambda f: backward_motion(np.ascontiguousarray(f)), inputs))
+        flows = list(pool.map(lambda f: backward_motion(np.ascontiguousarray(f), config=MOTION_CONFIG), inputs))
     return np.stack(flows).transpose(0, 3, 1, 2).astype(np.float32)
 
 
