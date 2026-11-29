@@ -74,6 +74,8 @@ def main():
     parser.add_argument('--run', default='runs/flowcast')
     parser.add_argument('--steps', type=int, default=60000)
     parser.add_argument('--batch', type=int, default=4)
+    parser.add_argument('--accum', type=int, default=1,
+                        help='Micro-batches per optimizer step (effective batch = batch x accum); --steps counts optimizer steps')
     parser.add_argument('--lr', type=float, default=8e-4)
     parser.add_argument('--warmup', type=int, default=1500)
     parser.add_argument('--weight-decay', type=float, default=0.02)
@@ -112,8 +114,8 @@ def main():
         parser.error('--hints and --init-from apply to FlowCastNet')
     if args.arch == 'flowcast' and (args.init != 'scratch' or args.freeze_stem):
         parser.error('--init pretrained and --freeze-stem apply to Earthformer')
-    if min(args.batch, args.steps, args.val_every, args.val_events, args.log_every, args.ckpt_every) < 1:
-        parser.error('Batch size, step counts, validation size and logging intervals must be positive')
+    if min(args.batch, args.accum, args.steps, args.val_every, args.val_events, args.log_every, args.ckpt_every) < 1:
+        parser.error('Batch size, accumulation, step counts, validation size and logging intervals must be positive')
     if args.workers < 0 or not 0 < args.duty <= 1:
         parser.error('--workers must be nonnegative and --duty must be in (0, 1]')
     torch.set_num_threads(args.threads)
@@ -199,8 +201,9 @@ def main():
         print(f'Resumed from step {step}', flush=True)
         del ckpt
 
-    train = TrainWindows(samples_per_epoch=(args.steps - step) * args.batch, seed=args.seed,
-                         offset=step * args.batch, augment=not args.no_augment)
+    windows_per_step = args.batch * args.accum
+    train = TrainWindows(samples_per_epoch=(args.steps - step) * windows_per_step, seed=args.seed,
+                         offset=step * windows_per_step, augment=not args.no_augment)
     val = ValWindows(max_events=args.val_events)
     print(f'{sum(p.numel() for p in model.parameters()) / 1e6:.1f}M params | '
           f'{len(train.slots)} training events | {len(val)} validation windows', flush=True)
@@ -225,13 +228,16 @@ def main():
 
     model.train()
     tic, seen, running = time.time(), 0, {}
+    micro, micro_terms = 0, {}
     for x in loader:
-        start = time.time()
         x = x.to(device, non_blocking=True).float().div_(255)
         inputs = x[:, :IN_FRAMES].contiguous(memory_format=torch.channels_last)
         target = x[:, IN_FRAMES:]
-        for group in opt.param_groups:
-            group['lr'] = lr_at(step, args)
+        if micro == 0:
+            start = time.time()
+            for group in opt.param_groups:
+                group['lr'] = lr_at(step, args)
+            opt.zero_grad(set_to_none=True)
         with torch.autocast('cuda', dtype=torch.bfloat16):
             out = model(inputs)
         if 'flow_latent' in out:          # FlowCastNet's motion-field terms
@@ -239,32 +245,39 @@ def main():
             smooth_loss = smoothness(out['flow_latent'])
         else:
             adv_loss = smooth_loss = torch.zeros((), device=device)
-        opt.zero_grad(set_to_none=True)
         terms = {}
         if mixer is None:
             data_loss = (mse if args.loss == 'mse' else wmse)(out['forecast'], target)
-            (data_loss + args.adv * adv_loss + args.smooth * smooth_loss).backward()
+            ((data_loss + args.adv * adv_loss + args.smooth * smooth_loss) / args.accum).backward()
         else:
             # The mixed forecast loss enters as a gradient on the output (gradient-balanced terms).
             grad_out, terms = mixer.output_grad(inputs, out['forecast'], target, step)
             data_loss = terms[mixer.anchor]
             aux = args.adv * adv_loss + args.smooth * smooth_loss
-            tensors, grads = [out['forecast']], [grad_out]
+            tensors, grads = [out['forecast']], [grad_out / args.accum]
             if aux.requires_grad:
                 tensors.append(aux)
-                grads.append(torch.ones_like(aux))
+                grads.append(torch.full_like(aux, 1 / args.accum))
             torch.autograd.backward(tensors, grads)
             terms.update(mixer.disc_step(inputs, out['forecast'], target))
+        seen += x.shape[0]
+        for k, v in (('loss', data_loss), ('adv', adv_loss), ('smooth', smooth_loss),
+                     ('flow_px', out['flow_latent'][:, -1].norm(dim=1).mean() if 'flow_latent' in out else 0.0),
+                     *((f't_{name}', value) for name, value in terms.items())):
+            micro_terms[k] = micro_terms.get(k, 0.0) + float(v.detach() if torch.is_tensor(v) else v) / args.accum
+        micro += 1
+        if micro < args.accum:            # gradient accumulation: effective batch = batch x accum
+            continue
+        micro = 0
         grad_norm = torch.nn.utils.clip_grad_norm_(model_params, 1.0)
         opt.step()
         with torch.no_grad():
             torch._foreach_lerp_(ema_params, model_params, 1 - min(args.ema, (1 + step) / (10 + step)))
         step += 1
-        seen += x.shape[0]
-        for k, v in (('loss', data_loss), ('adv', adv_loss), ('smooth', smooth_loss), ('grad', grad_norm),
-                     ('flow_px', out['flow_latent'][:, -1].norm(dim=1).mean() if 'flow_latent' in out else 0.0),
-                     *((f't_{name}', value) for name, value in terms.items())):
-            running[k] = running.get(k, 0.0) + float(v.detach() if torch.is_tensor(v) else v)
+        micro_terms['grad'] = float(grad_norm)
+        for k, v in micro_terms.items():
+            running[k] = running.get(k, 0.0) + v
+        micro_terms = {}
         if args.duty < 1.0:
             torch.cuda.synchronize()
             time.sleep(max(0.0, (time.time() - start) * (1 - args.duty) / args.duty))

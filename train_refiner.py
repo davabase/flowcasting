@@ -59,7 +59,11 @@ def main():
     parser.add_argument('--resume', action='store_true')
     parser.add_argument('--hints', action='store_true', help='Give the generator the run-time hint channels (flowcast/hints.py)')
     parser.add_argument('--cache', default=None, help='Train on cached base forecasts (cache_base.py) instead of running the base')
+    parser.add_argument('--cache-periods', default=None,
+                        help='Comma-separated cache periods to train on, e.g. 2019JanMay (outside Earthformer pretraining)')
     args = parser.parse_args()
+    if args.cache_periods and not args.cache:
+        parser.error('--cache-periods requires --cache')
     if min(args.steps, args.batch, args.samples, args.d_steps, args.log_every, args.ckpt_every) < 1:
         parser.error('Step counts, batch size, sample count and logging intervals must be positive')
     if args.workers < 0 or not 0 < args.duty <= 1 or min(args.adv, args.tversky, args.d_warmup, args.warmup) < 0:
@@ -98,6 +102,7 @@ def main():
         return
     config = {'arch': 'refiner', 'base': args.base, 'samples': args.samples, 'adv': args.adv, 'd_steps': args.d_steps,
               'tversky': args.tversky, 'cond': cond, 'hints': args.hints, 'cache': args.cache,
+              'cache_periods': args.cache_periods,
               'base_format': 'uint8' if args.cache else 'raw'}
     (run / 'config.json').write_text(json.dumps({**vars(args), 'model': config}, indent=1))
     print(f'generator {sum(p.numel() for p in gen.parameters()) / 1e6:.2f}M params, '
@@ -107,7 +112,8 @@ def main():
     samples = (args.steps - step) * args.batch
     offset = step * args.batch
     if args.cache:
-        data = CachedWindows(args.cache, args.base, samples, seed=args.seed, offset=offset, motion=args.hints)
+        data = CachedWindows(args.cache, args.base, samples, seed=args.seed, offset=offset, motion=args.hints,
+                             periods=args.cache_periods.split(',') if args.cache_periods else None)
     else:
         data = TrainWindows(samples_per_epoch=samples, seed=args.seed, offset=offset, augment=augment)
     loader = torch.utils.data.DataLoader(data, batch_size=args.batch, num_workers=args.workers, pin_memory=True,

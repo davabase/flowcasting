@@ -57,6 +57,8 @@ def main():
     parser.add_argument('--corr-smooth', type=float, default=None,
                         help='hinttex: Gaussian low-pass (px) on the correction map only (default: --smooth)')
     parser.add_argument('--no-augment', action='store_true')
+    parser.add_argument('--cache-periods', default=None,
+                        help='Comma-separated cache periods to train on, e.g. 2019JanMay (outside Earthformer pretraining)')
     parser.add_argument('--workers', type=int, default=6)
     parser.add_argument('--log-every', type=int, default=100)
     parser.add_argument('--ckpt-every', type=int, default=500)
@@ -92,7 +94,7 @@ def main():
     mixer = LossMixer(args.loss, device) if args.arch == 'hinttex' else None
     config = {'arch': args.arch, 'base': args.base, 'net': net.config, 'use_hints': not args.no_hints,
               'scale': args.scale, 'sample_steps': args.sample_steps, 'loss': args.loss if mixer else 'flow-matching',
-              'base_format': 'uint8'}
+              'base_format': 'uint8', 'cache_periods': args.cache_periods}
     step = 0
     if args.resume and (run / 'last.pt').exists():
         ck = torch.load(run / 'last.pt', map_location='cpu', weights_only=True, mmap=True)
@@ -111,7 +113,8 @@ def main():
     print(f'{args.arch}: {sum(p.numel() for p in net.parameters()) / 1e6:.2f}M params', flush=True)
 
     data = CachedWindows(args.cache, args.base, (args.steps - step) * args.batch, augment=not args.no_augment,
-                         seed=args.seed, offset=step * args.batch, motion=not args.no_hints)
+                         seed=args.seed, offset=step * args.batch, motion=not args.no_hints,
+                         periods=args.cache_periods.split(',') if args.cache_periods else None)
     print(f'{len(data.rows)} cached windows', flush=True)
     loader = torch.utils.data.DataLoader(data, batch_size=args.batch, num_workers=args.workers, pin_memory=True,
                                          persistent_workers=args.workers > 0,

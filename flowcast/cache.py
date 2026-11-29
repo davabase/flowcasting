@@ -46,9 +46,17 @@ def cache_index(cache, source, allow_empty=False):
 class CachedWindows(_EventArray, torch.utils.data.Dataset):
     """Paired VIL windows and quantized base forecasts, with optional observed DIS motion."""
 
-    def __init__(self, cache, source, samples, augment=True, seed=0, offset=0, motion=True):
+    def __init__(self, cache, source, samples, augment=True, seed=0, offset=0, motion=True, periods=None):
+        """periods: optional cache_base.py period labels to train on. The 2018JunDec rows fall inside the
+        pretrained Earthformer's own training period, so its cached forecasts there are in-sample."""
         self.cache = Path(cache)
         index, done = cache_index(self.cache, source)
+        if periods:
+            if 'period' not in index or not set(periods) <= set(index.period):
+                raise ValueError(f'{cache}: unknown cache periods {sorted(periods)}')
+            done = done & index.period.isin(periods).values
+            if not done.any():
+                raise ValueError(f'{cache}: no completed rows in periods {sorted(periods)}')
         self.rows = np.flatnonzero(done)
         self.slot, self.start = index.slot.values, index.start.values
         self.samples, self.augment, self.seed, self.offset = samples, augment, seed, offset
