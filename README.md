@@ -2,8 +2,9 @@
 
 Predicts the next **60 minutes** of weather radar using the past **65 minutes** data on the SEVIR benchmark
 ([Veillette et al., NeurIPS 2020](https://github.com/MIT-AI-Accelerator/neurips-2020-sevir)).
-We built in parallel a GPU-accelerated **optical-flow** forecaster and **machine-learning** models to predict radar maps, then diagnosed where each
-one fails, and found that our best forecasts come from **merging the two ideas**.
+We built in parallel a GPU-accelerated **optical-flow** forecaster and **machine-learning** models to predict radar maps
+(each covering **384 × 384 km**, one pixel per **1 km × 1 km**), then diagnosed where each one fails, and found that our
+best forecasts come from **merging the two ideas**.
 
 | Best accuracy | Best neighbourhood skill | Native CUDA optical flow | Evaluated on |
 | :---: | :---: | :---: | :---: |
@@ -11,8 +12,9 @@ one fails, and found that our best forecasts come from **merging the two ideas**
 
 ![Observed radar, optical flow, Earthformer and the merged forecast for the same storm](report/assets/hybrid_storm_a.gif)
 
-*Storm A (30 Aug 2019): 65 min observed → 60 min forecast. **Optical flow** stays sharp but drifts off target.
-**Earthformer (ML)** tracks where the storm goes but blurs its detail. **Merged (Earthformer + HintTex)**, our most
+*Storm A (30 Aug 2019): 65 min observed → 60 min forecast. Each panel is one 384 × 384 km radar map at 1 km per pixel.
+**Optical flow** stays sharp but drifts off target.
+**Earthformer (ML)** ([Gao et al., NeurIPS 2022](https://arxiv.org/abs/2207.05833)) tracks where the storm goes but blurs its detail. **Merged (Earthformer + HintTex)**, our most
 realistic merge, keeps the ML layout and adds real optical-flow detail on top.*
 
 [Why merge](#why-merge) · [What we built](#what-we-built) · [Results](#results) · [Key findings](#key-findings) ·
@@ -24,15 +26,25 @@ realistic merge, keeps the ML layout and adds real optical-flow detail on top.*
 
 | | Optical flow (classical, no training) | Machine learning |
 |---|---|---|
-| **How it works** | Extrapolate the latest radar frame along measured pixel motion | Learn 60-min storm evolution from past SEVIR events (5,146 for our FlowCastNet) |
-| **Strength** | Keeps real radar sharpness; best on small cells in the first 15 min | Captures position, growth and decay of large systems over the whole hour |
-| **Weakness** | Cells die and re-form past ~30 min, so crisp detail lands in the wrong place | Averages uncertain futures into a blur (only 0.8–5.6% of real fine detail are left at 60 min mark) |
+| **How it works** | Extrapolate the latest radar frame along measured pixel motion | Learn 60-min storm evolution from past SEVIR events (5,146 for FlowCastNet) |
+| **Strength** | Keeps real radar sharpness; best on small, local rain cores in the first 15 min | Captures position, growth and decay of large storm bands over the whole hour |
+| **Weakness** | Local rain cores form and fade within ~30 min, so advected detail lands in the wrong place | Averages uncertain futures into a blur (only 0.8–5.6% of fine detail remains at 60 min) |
 | **Test CSI-M** | 0.3835 | 0.3878 (FlowCastNet, ours) · 0.4465 (Earthformer, pretrained) |
+
+**Big storms last; small details don't.** A radar map combines two spatial scales: large **storm systems**
+(broad rain bands tens to hundreds of km wide that persist for hours) and individual **storm cells**
+(compact rain cores under ~20 km wide that form and die out in under 30 minutes). Here is one radar map
+built up from coarse systems to fine cells:
+
+![The same radar map keeping only storm systems, then adding storm cells and small storm cells, next to the real map](report/assets/storm_scales.png)
+
+Splitting every test forecast into those scales shows exactly where each method holds up over the 60-minute
+window (correlation with observed radar: 1 = exact match, 0 = no better than chance):
 
 ![Correlation with the observed radar by lead time, for small cells, cells and storm systems](report/assets/who_knows_what.png)
 
-*Optical flow (orange) beats ML on small cells at short leads; ML (blue) wins on large systems and longer
-leads. Merging keeps ML for the big picture and adds optical-flow detail on top.*
+*Optical flow (orange) wins on small cells at short leads; ML (blue) wins on large systems and longer leads.
+Merging keeps ML for the big picture and layers optical-flow detail on top.*
 
 ---
 

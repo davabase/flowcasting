@@ -3,7 +3,7 @@
     python readme_figures.py            # charts from results/compare (compare_report.py), CPU only
     python readme_figures.py --gif      # also the four-panel hero animation (GPU inference on one test window)
 
-Writes report/assets/skill_vs_detail.png, report/assets/who_knows_what.png and report/assets/hybrid_storm_a.gif.
+Writes report/assets/skill_vs_detail.png, who_knows_what.png, storm_scales.png and hybrid_storm_a.gif.
 """
 import argparse
 import json
@@ -128,10 +128,12 @@ def skill_vs_detail(s):
 def who_knows_what(s):
     sp = s['spectra']
     wl = sp['wavelength_km']
-    bands = [((6, 12), 'Small cells (6–12 km)'), ((12, 24), 'Cells (12–24 km)'), ((48, 96), 'Storm systems (48–96 km)')]
+    bands = [((6, 12), 'Small storm cells · 6–12 km', 'single thunderstorm cores; they live well under an hour'),
+             ((12, 24), 'Storm cells · 12–24 km', 'individual storms and small clusters'),
+             ((48, 96), 'Storm systems · 48–96 km', 'lines and clusters of many storms; they last hours')]
     leads = np.arange(1, 13) * 5
-    fig, axes = plt.subplots(1, 3, figsize=(12, 3.6), facecolor='white', sharey=True)
-    for ax, ((lo, hi), title) in zip(axes, bands):
+    fig, axes = plt.subplots(1, 3, figsize=(12, 3.9), facecolor='white', sharey=True)
+    for ax, ((lo, hi), title, subtitle) in zip(axes, bands):
         style(ax)
         idx = [i for i, w in enumerate(wl) if w is not None and lo < w <= hi]
         for key, color, label in (('advected', OPTICAL, 'optical flow (advected radar)'),
@@ -139,7 +141,8 @@ def who_knows_what(s):
             c = np.array(sp['correlation'][key])[:, idx].mean(1)
             ax.plot(leads, c, color=color, lw=2, label=label, solid_capstyle='round')
             ax.scatter([leads[-1]], [c[-1]], s=30, color=color, edgecolor='white', linewidth=1.5, zorder=3)
-        ax.set_title(title, loc='left', color=INK, fontsize=11, fontweight='bold')
+        ax.set_title(title, loc='left', color=INK, fontsize=11, fontweight='bold', pad=20)
+        ax.text(0, 1.035, subtitle, transform=ax.transAxes, color=INK2, fontsize=9, va='bottom')
         ax.set_xticks([5, 15, 30, 45, 60])
         ax.set_xlabel('Minutes ahead', color=INK2, fontsize=9.5)
         ax.set_ylim(-0.02, 1.02)
@@ -147,6 +150,38 @@ def who_knows_what(s):
     axes[0].legend(frameon=False, fontsize=9, labelcolor=INK2, loc='upper right')
     fig.tight_layout()
     fig.savefig(ASSETS / 'who_knows_what.png', dpi=150, facecolor='white')
+    plt.close(fig)
+
+
+def storm_scales(index=302):
+    """One observed radar map built up from large to small features: what 'storm system' and 'cell' mean."""
+    import cv2
+
+    from flowcast.data import IN_FRAMES, read_test_samples
+    from flowcast.viz import VIL_CMAP, VIL_NORM
+    frame = read_test_samples([index])[0, IN_FRAMES - 1].astype(np.float32)
+
+    def larger_than(km):        # Gaussian low-pass with half amplitude at a wavelength of `km`
+        return cv2.GaussianBlur(frame, (0, 0), 0.1874 * km, borderType=cv2.BORDER_REFLECT)
+    panels = [('Storm systems only', 'features larger than ~48 km', larger_than(48), 48),
+              ('+ storm cells', 'features larger than ~12 km', larger_than(12), 12),
+              ('+ small storm cells', 'features larger than ~6 km', larger_than(6), 6),
+              ('The real radar map', 'every detail, 1 km pixels', frame, None)]
+    fig, axes = plt.subplots(1, 4, figsize=(12, 3.55), facecolor='white')
+    for ax, (title, subtitle, image, bar) in zip(axes, panels):
+        ax.imshow(image, cmap=VIL_CMAP, norm=VIL_NORM, interpolation='nearest')
+        ax.set_xticks([])
+        ax.set_yticks([])
+        for spine in ax.spines.values():
+            spine.set_visible(False)
+        ax.set_title(title, loc='left', color=INK, fontsize=11, fontweight='bold', pad=20)
+        ax.text(0, 1.035, subtitle, transform=ax.transAxes, color=INK2, fontsize=9, va='bottom')
+        h = image.shape[0]
+        length = bar or 50
+        ax.plot([12, 12 + length], [h - 16, h - 16], color='white', lw=3, solid_capstyle='butt')
+        ax.text(12, h - 24, f'{length} km', color='white', fontsize=8.5, va='bottom')
+    fig.tight_layout(rect=(0, 0, 1, 0.93))
+    fig.savefig(ASSETS / 'storm_scales.png', dpi=150, facecolor='white')
     plt.close(fig)
 
 
@@ -178,10 +213,11 @@ def main():
     s = json.loads(SUMMARY.read_text(encoding='utf-8'))
     skill_vs_detail(s)
     who_knows_what(s)
+    storm_scales()
     if args.gif:
         hero_gif()
     print('Wrote', ', '.join(p.name for p in sorted(ASSETS.glob('*')) if p.stem in
-                             ('skill_vs_detail', 'who_knows_what', 'hybrid_storm_a')))
+                             ('skill_vs_detail', 'who_knows_what', 'storm_scales', 'hybrid_storm_a')))
 
 
 if __name__ == '__main__':
