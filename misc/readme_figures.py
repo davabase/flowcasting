@@ -1,20 +1,24 @@
 """Figures for the README story: optical flow alone, machine learning alone, and the two merged.
 
-    python readme_figures.py            # charts from results/compare (compare_report.py), CPU only
-    python readme_figures.py --gif      # also the four-panel hero animation (GPU inference on one test window)
+    python misc/readme_figures.py            # charts from results/compare (compare_report.py), CPU only
+    python misc/readme_figures.py --gif      # also the four-panel hero animation (GPU inference on one test window)
 
 Writes report/assets/skill_vs_detail.png, who_knows_what.png, storm_scales.png and hybrid_storm_a.gif.
 """
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent      # this script lives in misc/
+sys.path.insert(0, str(ROOT))                       # so the flowcast package imports from the repo root
+
 import argparse
 import json
-from pathlib import Path
 
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
-ROOT = Path(__file__).resolve().parent
 ASSETS = ROOT / 'report' / 'assets'
 SUMMARY = ROOT / 'results' / 'compare' / 'summary.json'
 OF_V3 = ROOT / 'results' / 'compare' / 'test_ofv3' / 'metrics.json'

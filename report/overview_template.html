@@ -403,7 +403,7 @@ forest('forest3', pick(DATA.text.forest3));
 
 (function () {
   const tabs = $('case-tabs'), img = $('case-img'), cases = DATA.cases || [];
-  if (!cases.length) { tabs.textContent = 'Case figures appear after sharpen_figures.py has run.'; img.closest('.plate').hidden = true; return; }
+  if (!cases.length) { tabs.textContent = 'Case figures appear after misc/sharpen_figures.py has run.'; img.closest('.plate').hidden = true; return; }
   const select = (i) => {
     img.src = cases[i].src; img.alt = cases[i].alt;
     [...tabs.children].forEach((b, j) => { b.setAttribute('aria-selected', String(i === j)); b.tabIndex = i === j ? 0 : -1; });

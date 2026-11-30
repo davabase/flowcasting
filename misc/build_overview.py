@@ -1,14 +1,18 @@
 """Build report/overview.html: one page for all three study tracks, from results/compare/summary.json
 (compare_report.py) and the case figures in results/compare/figures (sharpen_figures.py).
 
-    python compare_report.py && python build_overview.py
+    python misc/compare_report.py && python misc/build_overview.py
 """
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent      # this script lives in misc/
+sys.path.insert(0, str(ROOT))                       # so the flowcast package imports from the repo root
+
 import base64
 import html
 import json
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
 SUMMARY = ROOT / 'results' / 'compare' / 'summary.json'
 FIGURES = ROOT / 'results' / 'compare' / 'figures'
 TEMPLATE = ROOT / 'report' / 'overview_template.html'
@@ -158,7 +162,7 @@ def narrative(s):
         'table_caption': ("Test: official SEVIR nowcast test set, 1,872 windows from 624 events (June to November 2019). Val: 465 "
                           "windows from 155 local events. Val, EF-unseen: the 24 validation events from 2019, outside "
                           "Earthformer's training data. Fine power: forecast over observed 4–16 km power at 60 minutes."),
-        'footer': ("Built by build_overview.py from results/compare/summary.json (compare_report.py). Checkpoint SHA-256 "
+        'footer': ("Built by misc/build_overview.py from results/compare/summary.json (misc/compare_report.py). Checkpoint SHA-256 "
                    "fingerprints are in results/compare/*/metrics.json. Intervals: 4,000 bootstrap draws over radar events."),
     }
     findings = [

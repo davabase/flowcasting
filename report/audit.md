@@ -31,11 +31,11 @@ python hint_queue.py
 
 The queues write new checkpoints under `runs/audited/` and validation scores under `results/sharp_val` and `results/hint_val`. Each fine-tune in a study is compared at its specified training budget. The local validation split holds out events from local training. Of its 155 events, 131 fall within Earthformer's pretraining period, and the remaining 24 fall within Earthformer's original model-selection period. The current official test set was already used during development. A new unseen period would be needed to confirm generalization after model selection.
 
-The repository includes a short GPU smoke test at `experiments/hint_smoke.sh`. The historical reports can be rebuilt with `python build_sharp_report.py` and `python build_sharp_report.py --study hint` when their saved scores and figures are present.
+The repository includes a short GPU smoke test at `experiments/hint_smoke.sh`. The historical reports can be rebuilt with `python misc/build_sharp_report.py` and `python misc/build_sharp_report.py --study hint` when their saved scores and figures are present.
 
 ## Second audit (29 November 2026)
 
-The first audit selected and reported on the local validation split. This pass rescored every study checkpoint on the official test set (1,872 windows, 624 events) and on validation, with hit, miss and false-alarm counts saved per window. Every interval below resamples whole SEVIR events (4,000 draws). Full tables are in `results/compare/summary.md` and the page in `report/overview.html` (`python compare_report.py && python build_overview.py`).
+The first audit selected and reported on the local validation split. This pass rescored every study checkpoint on the official test set (1,872 windows, 624 events) and on validation, with hit, miss and false-alarm counts saved per window. Every interval below resamples whole SEVIR events (4,000 draws). Full tables are in `results/compare/summary.md` and the page in `report/overview.html` (`python misc/compare_report.py && python misc/build_overview.py`).
 
 **Validation leak.** Earthformer's SEVIR training split ends on 1 January 2019, and 131 of the 155 local validation events precede it. On those events Earthformer beats FlowCastNet by +0.094 CSI-M [+0.086, +0.101]; on the 24 validation events from 2019 the gap is +0.047 [+0.035, +0.052], and on the test set +0.059 [+0.055, +0.063]. Validation scores for anything built on the pretrained Earthformer are inflated; use the test set or the 2019 validation events. The cached Earthformer forecasts used to train the refiners have the same problem: 5,901 of 10,416 rows come from June to December 2018. `--cache-periods 2019JanMay` now excludes them.
 

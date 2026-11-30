@@ -23,7 +23,7 @@ The neural models were subsequently trained and evaluated on the same test windo
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe evaluate.py --methods persistence,optical_flow,pysteps --device cpu
-.\.venv\Scripts\python.exe build_report.py
+.\.venv\Scripts\python.exe misc/build_report.py
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 

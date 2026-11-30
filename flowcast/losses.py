@@ -4,7 +4,7 @@ Pixel losses (MSE) make deterministic forecasts converge to the average of the p
 which is smooth. Medical imaging has the same tension between pixel-accurate and anatomically crisp
 outputs, and several families of losses were built to fight it:
 
-  region overlap   soft Jaccard / Dice (Milletari et al. 2016, V-Net; Rahman & Wang 2016). The Jaccard
+  region overlap   soft Jaccard (Rahman & Wang 2016; Dice is its close relative, Milletari et al. 2016). The Jaccard
                    index of a thresholded field *is* the CSI used to score nowcasts.
                    Focal Tversky (Salehi et al. 2017; Abraham & Khan 2019): misses cost more than false
                    alarms, which targets the under-forecast intense cores.
@@ -122,12 +122,6 @@ def jaccard(pred, target):
     inter = (p * y).sum(dims)
     union = p.sum(dims) + y.sum(dims) - inter
     return (1 - (inter + 1) / (union + 1)).mean()
-
-
-def dice(pred, target):
-    p, y = soft_masks(pred), hard_masks(target)
-    dims = tuple(range(1, p.ndim))
-    return (1 - (2 * (p * y).sum(dims) + 1) / (p.sum(dims) + y.sum(dims) + 1)).mean()
 
 
 def focal_tversky(pred, target, alpha=0.3, beta=0.7, gamma=0.75):
@@ -324,7 +318,7 @@ def loe(pred, target):
     return total * 10
 
 
-LOSSES = {'loe': loe, 'mse': mse, 'lpmse': lpmse, 'lpwmse': lpwmse, 'wmse': wmse, 'jaccard': jaccard, 'dice': dice, 'ftversky': focal_tversky,
+LOSSES = {'loe': loe, 'mse': mse, 'lpmse': lpmse, 'lpwmse': lpwmse, 'wmse': wmse, 'jaccard': jaccard, 'ftversky': focal_tversky,
           'boundary': boundary, 'hausdorff': hausdorff, 'ssim': ssim, 'spectral': spectral, 'kspace': kspace, 'gdl': gdl}
 
 

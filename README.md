@@ -262,7 +262,7 @@ instead of whole 10–17 GB files, and written time-first to `data/sevir/vil_tra
 
 ```powershell
 python evaluate.py --methods persistence,optical_flow,pysteps --device cpu
-python build_report.py
+python misc/build_report.py
 ```
 
 Open `results/report/index.html`. Metrics are saved in `results/metrics.json` and per-window scores in
@@ -272,7 +272,7 @@ results. Evaluation records the resolved optical-flow configuration; `--optical-
 overrides it (selected preset: `configs/optical_flow_v3.json`; details in [report/optical_flow.md](report/optical_flow.md)).
 
 For the [native CUDA implementation](flowcasting_cuda/README.md), build with xmake, then run
-`python benchmark_optical_flow_cuda.py` and `build_report.py` ([measured comparison](report/optical_flow_cuda.md);
+`python benchmark_optical_flow_cuda.py` and `misc/build_report.py` ([measured comparison](report/optical_flow_cuda.md);
 32 fixed test windows × 3 repeats, transfers included, RTX 5060 Ti + Core i9-12900K, CUDA 13.1, OpenCV 5.0.0).
 
 `Pysteps LK` ([details](report/pysteps.md)) is the external baseline: [pysteps](https://pysteps.github.io/) 1.21.5 Lucas–Kanade motion on the
@@ -288,8 +288,8 @@ optical-flow baseline, not the stochastic STEPS ensemble.
 python train.py --run runs/flowcast --steps 20000 --batch 4 --workers 4 --vram-gb 10 --val-every 1000 --log-every 50 --ckpt-every 500
 python train.py --run runs/earthformer_ft --arch earthformer --init pretrained --freeze-stem --no-augment --steps 8000 --batch 1 --lr 5e-5 --weight-decay 0 --workers 2 --vram-gb 6 --val-every 1000 --log-every 50 --ckpt-every 500
 python evaluate.py --methods flowcast,earthformer,earthformer_ft --chunk 1
-python make_figures.py --models "Earthformer=earthformer-pretrained,Earthformer FT=runs/earthformer_ft/best.pt,FlowCastNet=runs/flowcast/best.pt"
-python build_report.py
+python misc/make_figures.py --models "Earthformer=earthformer-pretrained,Earthformer FT=runs/earthformer_ft/best.pt,FlowCastNet=runs/flowcast/best.pt"
+python misc/build_report.py
 ```
 
 Validation CSI-M selects `best.pt`; the test set is evaluated only afterward. The Earthformer fine-tune above
@@ -298,7 +298,7 @@ Validation CSI-M selects `best.pt`; the test set is evaluated only afterward. Th
 `data/pretrained/earthformer_sevir.pdparams` (URL in `flowcast/earthformer.py`). `--resume` continues from
 `last.pt`; `--vram-gb` and `--duty` cap and throttle GPU use; `train_supervised.sh` resumes after a crash;
 `python run_comparison.py` runs training, evaluation, figures and the report end to end;
-`python make_figures.py --cuda --readme-assets --models "..."` refreshes the storm animations; and
+`python misc/make_figures.py --cuda --readme-assets --models "..."` refreshes the storm animations; and
 `python rollout.py` runs 3-hour autoregressive rollouts.
 
 </details>
@@ -314,16 +314,16 @@ python fit_qmap.py                                   # Earthformer intensity cal
 python fit_qmap.py --from-val --base runs/flowcast/best.pt --out results/calibration/fc_qmap.npz   # FlowCastNet's
 python frontier.py --split val --out results/frontier/val     # choose the optical-flow detail dose
 python frontier.py --split test --out results/frontier/test
-python compare_report.py                             # results/compare/summary.md and summary.json
-python build_overview.py                             # report/overview.html: interactive one-page overview
-python readme_figures.py --gif                       # the charts and animation in this README
+python misc/compare_report.py                        # results/compare/summary.md and summary.json
+python misc/build_overview.py                        # report/overview.html: interactive one-page overview
+python misc/readme_figures.py --gif                  # the charts and animation in this README
 ```
 
 The queues train under `runs/audited/` and score the local validation windows in `results/sharp_val` and
 `results/hint_val`. The hint queue uses frozen Earthformer forecasts cached by `cache_base.py` in `data/cache/ef`;
 `--cache-periods 2019JanMay` restricts refiner training to forecasts outside Earthformer's own training data.
 The comparison scripts expect the study checkpoints scored into `results/compare/val` and `results/compare/test`
-with `evaluate.py --out`; `evaluate.py` saves per-window hit, miss and false-alarm counts, so `compare_report.py`
+with `evaluate.py --out`; `evaluate.py` saves per-window hit, miss and false-alarm counts, so `misc/compare_report.py`
 can rescore any subset and resample whole events without rerunning a model. Model sources also accept
 `qmap:<table>|<base>` (calibrated base) and `tex:<gain>|<base>` (base plus optical-flow detail). `experiments/controls.sh` records every command, with two optional
 training controls behind `TRAIN=1` that were not part of the reported results.

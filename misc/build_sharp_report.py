@@ -3,14 +3,19 @@
 Scores come from results/<source>/metrics.json and figures from the folders written by sharpen_figures.py. The
 narrative is <out>/report_text.json; its {{run:metric:fmt}} placeholders are filled with live numbers.
 
-    python build_sharp_report.py                 # loss-function study
-    python build_sharp_report.py --study hint    # hint study (hint_queue.py)
+    python misc/build_sharp_report.py                 # loss-function study
+    python misc/build_sharp_report.py --study hint    # hint study (hint_queue.py)
 """
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent      # this script lives in misc/
+sys.path.insert(0, str(ROOT))                       # so the flowcast package imports from the repo root
+
 import argparse
 import json
 import re
 import shutil
-from pathlib import Path
 
 import numpy as np
 
@@ -18,7 +23,6 @@ from flowcast import viz
 from flowcast.metrics import THRESHOLDS, summary_row
 from flowcast.sharpness import sharp_row
 
-ROOT = Path(__file__).resolve().parent
 
 # Every run: label, model family, loss recipe in words.
 RUNS = {

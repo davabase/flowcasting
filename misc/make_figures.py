@@ -3,20 +3,25 @@
 Showcase test cases are chosen by ground-truth storm coverage only (distinct events), never by which
 method scores best on them, so the visual comparison is not cherry-picked.
 """
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent      # this script lives in misc/
+sys.path.insert(0, str(ROOT))                       # so the flowcast package imports from the repo root
+
 import argparse
 import json
 import shutil
-from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import torch
 
-from flowcast import baselines, viz
+from flowcast import viz
 from flowcast.optical_flow import config_from_result, optical_flow
 from flowcast.pysteps import pysteps
-from flowcast.data import IN_FRAMES, ROOT, read_test_samples
+from flowcast.data import IN_FRAMES, ROOT as DATA_ROOT, read_test_samples
 from flowcast.predict import forecast, load_model
 
 
@@ -25,7 +30,7 @@ PER_SAMPLE = {'FlowCastNet': 'flowcast', 'Earthformer': 'earthformer', 'Earthfor
 
 
 def pick_cases(per_sample, n_storms=3, seed=0):
-    meta = pd.read_csv(ROOT / 'nowcast_testing_000_META.csv')
+    meta = pd.read_csv(DATA_ROOT / 'nowcast_testing_000_META.csv')
     cover = per_sample['cover133']
     chosen, seen = [], set()
     for i in np.argsort(-cover):

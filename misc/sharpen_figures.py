@@ -4,11 +4,16 @@ For a few official test windows chosen by ground-truth storm coverage only (dist
 make_figures.py), render every method side by side: a static grid (t+15, t+30, t+60 min and a zoom on the
 strongest storm at t+60) and an animation. Also collects the metrics the report charts need.
 
-    python sharpen_figures.py --models "Earthformer=earthformer-pretrained,Earthformer + GAN=runs/sharp/ef_gan/last.pt,..."
+    python misc/sharpen_figures.py --models "Earthformer=earthformer-pretrained,Earthformer + GAN=runs/sharp/ef_gan/last.pt,..."
 """
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent      # this script lives in misc/
+sys.path.insert(0, str(ROOT))                       # so the flowcast package imports from the repo root
+
 import argparse
 import json
-from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np

@@ -75,10 +75,10 @@ def main():
             resume('flowcast')
             resume('earthformer_ft')
             execute('evaluate', ['evaluate.py', '--methods', 'optical_flow,flowcast,earthformer,earthformer_ft', '--chunk', '1'])
-            execute('figures', ['make_figures.py', '--models',
+            execute('figures', ['misc/make_figures.py', '--models',
                                'Earthformer=earthformer-pretrained,Earthformer FT=runs/earthformer_ft/best.pt,'
                                'FlowCastNet=runs/flowcast/best.pt'])
-            execute('report', ['build_report.py'])
+            execute('report', ['misc/build_report.py'])
             status('complete', 'report', report='results/report/index.html')
         except Exception as error:
             status('failed', 'pipeline', error=str(error))

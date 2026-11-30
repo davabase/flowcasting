@@ -21,7 +21,7 @@ score ef_qmap "qmap:results/calibration/ef_qmap.npz|earthformer-pretrained"
 $PY fit_qmap.py --from-val --base runs/flowcast/best.pt --out results/calibration/fc_qmap.npz
 $PY evaluate.py --split test --methods= --models "fc_qmap=qmap:results/calibration/fc_qmap.npz|runs/flowcast/best.pt"     --out "$MODELS_TEST" --vram-gb 6
 # Case figures for report/overview.html: the same four test windows as the earlier study pages.
-$PY sharpen_figures.py --out results/compare/figures --models "FlowCastNet=runs/flowcast/best.pt,Earthformer=earthformer-pretrained,\
+$PY misc/sharpen_figures.py --out results/compare/figures --models "FlowCastNet=runs/flowcast/best.pt,Earthformer=earthformer-pretrained,\
 EF + focal Tversky=runs/audited_depth/sharp/ef_ftversky_deep/last.pt,EF + GAN refiner=runs/audited_depth/hint/ef_gan_nohint_deep/last.pt,\
 EF + HintTex=runs/audited_depth/hint/ef_hinttex_d_deep/last.pt,EF + advected texture=tex:1|earthformer-pretrained"
 

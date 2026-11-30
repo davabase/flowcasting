@@ -1,13 +1,18 @@
 """Assemble results/report/index.html (+ figures) from evaluation outputs. Every number comes from results/ and runs/."""
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent      # this script lives in misc/
+sys.path.insert(0, str(ROOT))                       # so the flowcast package imports from the repo root
+
 import argparse
 import json
 import shutil
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from flowcast.data import ROOT, TRAIN_DIR
+from flowcast.data import ROOT as DATA_ROOT, TRAIN_DIR
 from flowcast.viz import VIL_COLORS, VIL_LEVELS
 
 ORDER = ['Earthformer', 'Earthformer FT', 'FlowCastNet', 'Pysteps LK', 'Optical flow', 'Persistence']
@@ -163,7 +168,7 @@ xmake f -m release --vs=2022
 xmake
 cd ..
 .\\.venv\\Scripts\\python.exe benchmark_optical_flow_cuda.py
-.\\.venv\\Scripts\\python.exe build_report.py</pre></section>'''
+.\\.venv\\Scripts\\python.exe misc/build_report.py</pre></section>'''
 
 
 def baseline_report(res, metrics):
@@ -238,7 +243,7 @@ before division. Pool4/16 use max pooling. MSE and MAE use VIL divided by 255. H
 Published scores are not substituted for local measurements.</p>
 {cuda_section}
 <h2>Reproduce</h2><pre>python evaluate.py --methods persistence,optical_flow,pysteps --device cpu
-python build_report.py</pre>
+python misc/build_report.py</pre>
 <h2>Pysteps configuration</h2><pre>{config}</pre>
 <h2>FlowCast Optical Flow configuration</h2><pre>{optical_config}</pre>
 <p>References: <a href="https://pysteps.readthedocs.io/en/stable/auto_examples/plot_optical_flow.html">Pysteps optical flow</a>;
@@ -283,7 +288,7 @@ def main():
     events = pd.read_csv(TRAIN_DIR / 'events.csv')
     events = events[np.load(TRAIN_DIR / 'events.done.npy')[events.slot.values]]
     clean = events[events.pct_missing == 0]
-    test_meta = pd.read_csv(ROOT / 'nowcast_testing_000_META.csv')
+    test_meta = pd.read_csv(DATA_ROOT / 'nowcast_testing_000_META.csv')
     gb = len(events) * 49 * 384 * 384 / 1e9
     storm = int((events.kind == 'storm').sum())
     sps = np.median([r['samples_per_s'] for r in train_rows[len(train_rows) // 2:]]) if train_rows else 0
@@ -510,7 +515,7 @@ def main():
             '       --no-augment --steps 8000 --batch 1 --lr 5e-5 --weight-decay 0 --duty 0.8 --vram-gb 2.8',
             'python evaluate.py --methods persistence,optical_flow,pysteps,flowcast,earthformer,earthformer_ft --chunk 1',
             'python rollout.py --models "Earthformer FT=runs/earthformer_ft/best.pt,Earthformer=earthformer-pretrained,FlowCastNet=runs/flowcast/best.pt"',
-            'python make_figures.py --models "...same list..." && python build_report.py',
+            'python misc/make_figures.py --models "...same list..." && python misc/build_report.py',
         ]),
         'footer': ('Data: SEVIR (Veillette, Samsi & Mattioli, NeurIPS 2020), Registry of Open Data on AWS. Earthformer: Gao '
                    'et al., NeurIPS 2022 (code Apache-2.0; weights via PaddleScience). Built for CSCI 596.'),

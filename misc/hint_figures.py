@@ -1,11 +1,15 @@
 """Figures for the hint study: what the hints look like, and forecasts side by side.
 
-    python hint_figures.py hints --out results/hint/figures            # the hint channels for one test window
-    python hint_figures.py cases --out results/hint/figures --models "Label=source,..."   (wraps sharpen_figures)
+    python misc/hint_figures.py hints --out results/hint/figures            # the hint channels for one test window
+    python misc/hint_figures.py cases --out results/hint/figures --models "Label=source,..."   (wraps sharpen_figures)
 """
-import argparse
 import sys
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent      # this script lives in misc/
+sys.path.insert(0, str(ROOT))                       # so the flowcast package imports from the repo root
+
+import argparse
 
 import matplotlib
 matplotlib.use('Agg')
@@ -70,7 +74,7 @@ def main():
         hint_panel(Path(args.out), args.index)
     else:
         import sharpen_figures
-        sys.argv = ['sharpen_figures.py', '--models', args.models, '--out', args.out]
+        sys.argv = ['misc/sharpen_figures.py', '--models', args.models, '--out', args.out]
         sharpen_figures.main()
 
 

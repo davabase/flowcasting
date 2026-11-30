@@ -4,14 +4,17 @@ Writes results/compare/summary.md (tables, paired event-bootstrap intervals) and
 behind report/overview.html, see build_overview.py). CSI-M is pooled over windows, leads and thresholds as in
 flowcast/metrics.py; every interval resamples whole SEVIR events.
 """
-import json
 import sys
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent      # this script lives in misc/
+sys.path.insert(0, str(ROOT))                       # so the flowcast package imports from the repo root
+
+import json
 
 
 from flowcast import stats
 
-ROOT = Path(__file__).resolve().parent
 COMPARE = ROOT / 'results' / 'compare'
 FRONTIER = ROOT / 'results' / 'frontier' / 'test'
 

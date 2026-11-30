@@ -46,7 +46,7 @@ ensembles, alternative backends and learned/satellite hybrids were excluded from
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 .\.venv\Scripts\python.exe evaluate.py --methods persistence,optical_flow,pysteps --device cpu
-.\.venv\Scripts\python.exe build_report.py
+.\.venv\Scripts\python.exe misc/build_report.py
 ```
 
 `--optical-flow-config PATH.json` accepts partial parameter overrides; `configs/optical_flow_v3.json`
