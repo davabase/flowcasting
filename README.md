@@ -31,20 +31,22 @@ realistic merge, keeps the ML layout and adds real optical-flow detail on top.*
 | **Weakness** | Local rain cores form and fade within ~30 min, so advected detail lands in the wrong place | Averages uncertain futures into a blur (only 0.8–5.6% of fine detail remains at 60 min) |
 | **Test CSI-M** | 0.3835 | 0.3878 (FlowCastNet, ours) · 0.4465 (Earthformer, pretrained) |
 
-**Big storms last; small details don't.** A radar map combines two spatial scales: large **storm systems**
-(broad rain bands tens to hundreds of km wide that persist for hours) and individual **storm cells**
-(compact rain cores under ~20 km wide that form and die out in under 30 minutes). Here is one radar map
-built up from coarse systems to fine cells:
+**Large storms are predictable; small cells are not.** Every radar map mixes two kinds of features.
+**Storm systems** are broad bands of rain, tens to hundreds of km across, that can last for hours.
+**Storm cells** are the compact rain cores inside them, under about 20 km across, that usually form and fade
+within half an hour. Below is one such radar map, which is built up from its storm systems down to its smallest cells:
 
 ![The same radar map keeping only storm systems, then adding storm cells and small storm cells, next to the real map](report/assets/storm_scales.png)
 
-Splitting every test forecast into those scales shows exactly where each method holds up over the 60-minute
-window (correlation with observed radar: 1 = exact match, 0 = no better than chance):
+Splitting every test forecast into those sizes reveals each method's advantages and disadvantages over the hour.
+The chart shows how closely each forecast matches the observed radar at each size, from 1 (an exact match)
+to 0 (no better than a random guess):
 
 ![Correlation with the observed radar by lead time, for small cells, cells and storm systems](report/assets/who_knows_what.png)
 
-*Optical flow (orange) wins on small cells at short leads; ML (blue) wins on large systems and longer leads.
-Merging keeps ML for the big picture and layers optical-flow detail on top.*
+*Optical flow (orange) is better at predicting small storm cells in the first 15 minutes. Machine learning (blue)
+is better at storm systems and at everything further ahead. The merged forecast therefore takes the best of both worlds by combining the overall
+storm layout from machine learning with optical-flow detail on top.*
 
 ---
 
@@ -81,9 +83,14 @@ Merging keeps ML for the big picture and layers optical-flow detail on top.*
 ## Results
 
 Scored on the **official SEVIR test set**: 1,872 forecasts from 624 radar events (June–November 2019) that
-no model trained on. Brackets are 95% intervals from 4,000 bootstrap draws that resample whole events.
+was left out of model training. Brackets are 95% intervals from 4,000 bootstrap draws that resample whole events.
 
-![Accuracy against fine detail for every forecast](report/assets/skill_vs_detail.png)
+![Accuracy against sharpness for optical flow, FlowCastNet, Earthformer and the two Earthformer merges](report/assets/skill_vs_detail.png)
+
+*How to read it: higher is more accurate, further right is sharper. Earthformer is accurate but blurry; optical
+flow is sharp but less accurate. Adding a quarter of the optical-flow detail to Earthformer makes it both more
+accurate and five times sharper (0.4500 with the quantile-map recalibration). Adding the detail at full strength
+(HintTex) makes it far sharper for a small loss in accuracy. Every other forecast is in the table below.*
 
 | Forecast | Type | CSI-M ↑ | 60-min CSI-M ↑ | FSS-133 (17 km) ↑ | Fine detail (60 min) |
 |---|---|---:|---:|---:|---:|

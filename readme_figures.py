@@ -35,92 +35,54 @@ def style(ax):
     ax.tick_params(colors=INK2, labelsize=9)
 
 
-def points(s):
+def skill_vs_detail(s):
+    """One simple chart: accuracy against sharpness for the handful of forecasts the README story needs."""
     m = {k: v['test'] for k, v in s['methods'].items() if 'test' in v}
-    out = [('Persistence', GREY, 'o', m['persistence'])]
     if OF_V3.exists():      # the repository's current optical flow (version 3)
         v3 = json.loads(OF_V3.read_text(encoding='utf-8'))['Optical flow']
-        out.append(('Optical flow v3', OPTICAL, 'o', {'csi_m': v3['overall']['csi_m'][0],
-                                                       'small_power': v3['sharp']['small_scale_power']}))
+        optical = {'csi_m': v3['overall']['csi_m'][0], 'small_power': v3['sharp']['small_scale_power']}
     else:
-        out.append(('Optical flow (original DIS)', OPTICAL, 'o', m['optical_flow']))
-    out += [('FlowCastNet', ML, 'o', m['fc_original']), ('Earthformer', ML, 'o', m['ef_original']),
-            ('FlowCastNet + focal Tversky', ML, 's', m['fc_nohint']),
-            ('Earthformer + focal Tversky', ML, 's', m['ef_ftversky_deep']),
-            ('FlowCastNet + flow hints', HYBRID, 'D', m['fc_hint']),
-            ('Earthformer + HintTex', HYBRID, 'D', m['ef_hinttex_d_deep']),
-            ('Earthformer + GAN refiner', HYBRID, 'D', m['ef_gan_nohint_deep'])]
-    return out
-
-
-def skill_vs_detail(s):
-    pts = points(s)
-    curve = sorted((f for f in s['frontier'] if not f['qmap']), key=lambda f: f['gain'])
-    best = next(f for f in s['frontier'] if f['key'] == 'efq_tex0.25')
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4.8), facecolor='white', gridspec_kw={'width_ratios': [1, 1.15]})
-    for ax, zoom in zip(axes, (False, True)):
-        style(ax)
-        ax.set_xscale('log')
-        xs = [max(0.004, f['small_power'][-1]) for f in curve]
-        ax.plot(xs, [f['csi_m'] for f in curve], color=HYBRID, lw=2, zorder=2, solid_capstyle='round')
-        ax.scatter(xs, [f['csi_m'] for f in curve], s=22, color=HYBRID, edgecolor='white', linewidth=1.5, zorder=3)
-        for label, color, marker, v in pts:
-            x, y = max(0.004, v['small_power'][-1]), v['csi_m']
-            if zoom and y < 0.41:
-                continue
-            ax.scatter([x], [y], s=70 if marker == 'D' else 60, color=color, marker=marker, edgecolor='white',
-                       linewidth=1.5, zorder=4)
-        ax.scatter([best['small_power'][-1]], [best['csi_m']], s=170, marker='*', color=HYBRID, edgecolor='white',
-                   linewidth=1.2, zorder=5)
-        ax.axvline(1.0, color='#c2c2c2', lw=1, zorder=1)
-        ax.set_xlabel('Fine detail kept at 60 min (4–16 km power, % of real radar)', color=INK2, fontsize=9.5)
-        ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f'{100 * v:g}%'))
-    full, zoom = axes
-    full.set_ylabel('Accuracy: CSI-M on the test set', color=INK2, fontsize=9.5)
-    full.set_title('Two separate worlds', loc='left', color=INK, fontsize=12, fontweight='bold')
-    zoom.set_title('Merging them: the top of the chart', loc='left', color=INK, fontsize=12, fontweight='bold')
-    full.set_xlim(0.004, 2.2)
-    full.set_ylim(0.24, 0.47)
-    zoom.set_xlim(0.004, 1.1)
-    zoom.set_ylim(0.413, 0.4535)
-    by = {label: v for label, _, _, v in pts}
-
-    def note(ax, label, text, dx, dy, ha='left'):
-        v = by[label]
-        x, y = max(0.004, v['small_power'][-1]), v['csi_m']
-        ax.annotate(text, (x, y), xytext=(dx, dy), textcoords='offset points', ha=ha, va='center', fontsize=9,
-                    color=INK, arrowprops=dict(arrowstyle='-', color='#b0b5bc', lw=0.8, shrinkA=0, shrinkB=5))
-    note(full, 'Persistence', 'Persistence', -10, 0, 'right')
-    note(full, 'Optical flow v3' if 'Optical flow v3' in by else 'Optical flow (original DIS)',
-         'Optical flow: sharp,\nbut wrong after ~30 min', -12, -22, 'right')
-    note(full, 'FlowCastNet', 'FlowCastNet (ours)', -12, -12, 'right')
-    full.annotate('Earthformer (ML): accurate,\nbut blurry (0.8% detail)',
-                  (by['Earthformer']['small_power'][-1], by['Earthformer']['csi_m']), xytext=(0.0045, 0.408),
-                  textcoords='data', ha='left', va='center', fontsize=9, color=INK,
-                  arrowprops=dict(arrowstyle='-', color='#b0b5bc', lw=0.8, shrinkB=5))
-    full.annotate('merged', (0.3, 0.443), xytext=(0.05, 0.315), textcoords='data', ha='center', fontsize=9.5,
-                  color=INK, fontweight='bold',
-                  arrowprops=dict(arrowstyle='->', color='#7c838c', lw=1, connectionstyle='arc3,rad=-0.25'))
-    note(zoom, 'Earthformer', 'Earthformer', 0, -16, 'center')
-    note(zoom, 'Earthformer + focal Tversky', 'Earthformer + focal Tversky', 8, -12)
-    note(zoom, 'FlowCastNet + focal Tversky', 'FlowCastNet + focal Tversky', 10, -2)
-    note(zoom, 'FlowCastNet + flow hints', '+ optical-flow hints', 10, 9)
-    note(zoom, 'Earthformer + HintTex', 'Earthformer + HintTex', -8, 16, 'right')
-    note(zoom, 'Earthformer + GAN refiner', 'Earthformer + GAN refiner', -10, -14, 'right')
-    zoom.annotate(f"Best: {best['csi_m']:.4f} CSI-M\nEarthformer + 0.25 × optical-flow detail\n(+ quantile map), no training",
-                  (best['small_power'][-1], best['csi_m']), xytext=(0.0047, 0.4305), textcoords='data', fontsize=9,
-                  color=INK, va='center', fontweight='bold',
-                  arrowprops=dict(arrowstyle='-', color='#b0b5bc', lw=0.8, shrinkB=7))
-    for f in curve[1:]:
-        zoom.annotate(f"×{f['gain']:g}", (max(0.004, f['small_power'][-1]), f['csi_m']), xytext=(0, -13),
-                      textcoords='offset points', ha='center', fontsize=8, color=INK2)
-    handles = [plt.Line2D([], [], color=c, marker=mk, ls='', ms=8, mec='white', label=l) for c, mk, l in (
-        (GREY, 'o', 'reference'), (OPTICAL, 'o', 'optical flow'), (ML, 'o', 'machine learning'),
-        (ML, 's', 'ML + sharpening loss'), (HYBRID, 'D', 'optical flow + ML'))]
-    handles.append(plt.Line2D([], [], color=HYBRID, lw=2, marker='o', ms=4, label='Earthformer + gain × optical-flow detail'))
-    fig.legend(handles=handles, loc='lower center', ncol=6, frameon=False, fontsize=9, labelcolor=INK2,
-               bbox_to_anchor=(0.5, -0.01))
-    fig.tight_layout(rect=(0, 0.06, 1, 1))
+        optical = m['optical_flow']
+    quarter = next(f for f in s['frontier'] if f['key'] == 'ef_tex0.25')
+    # label, colour, value, label offset (points), text alignment
+    pts = [
+        ('Optical flow', OPTICAL, optical, (-12, 0), 'right'),
+        ('FlowCastNet (ours)', ML, m['fc_original'], (12, 0), 'left'),
+        ('Earthformer', ML, m['ef_original'], (-6, -36), 'left'),
+        ('Earthformer + ¼ optical-flow detail\n(most accurate)', HYBRID, quarter, (12, 14), 'left'),
+        ('Earthformer + HintTex\n(sharpest merge)', HYBRID, m['ef_hinttex_d_deep'], (-12, -18), 'right'),
+    ]
+    xy = {label: (max(0.004, v['small_power'][-1]), v['csi_m']) for label, _, v, _, _ in pts}
+    fig, ax = plt.subplots(figsize=(9.5, 5.4), facecolor='white')
+    style(ax)
+    ax.set_xscale('log')
+    ax.set_xlim(0.005, 1.6)
+    ax.set_ylim(0.372, 0.462)
+    ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f'{100 * v:g}%'))
+    ax.set_xticks([0.01, 0.03, 0.1, 0.3, 1.0])
+    ax.set_xlabel('Sharpness →   fine detail kept at 60 minutes (% of real radar)', color=INK2, fontsize=10)
+    ax.set_ylabel('Accuracy →   CSI-M', color=INK2, fontsize=10)
+    # What each corner of the chart means.
+    corner = dict(fontsize=10, color='#9aa0a8', fontstyle='italic')
+    ax.text(0.006, 0.458, 'accurate but blurry', va='top', **corner)
+    ax.text(1.5, 0.375, 'sharp but less accurate', ha='right', va='bottom', **corner)
+    ax.text(1.5, 0.458, 'goal: accurate and sharp', ha='right', va='top', fontweight='bold',
+            fontsize=10, color=HYBRID, fontstyle='italic')
+    # Arrows: what adding optical-flow detail to Earthformer does.
+    start = xy['Earthformer']
+    for label in ('Earthformer + ¼ optical-flow detail\n(most accurate)', 'Earthformer + HintTex\n(sharpest merge)'):
+        ax.annotate('', xy=xy[label], xytext=start, arrowprops=dict(
+            arrowstyle='->', color=HYBRID, lw=1.4, alpha=0.7, shrinkA=8, shrinkB=11))
+    ax.text(0.075, 0.4395, 'add optical-flow detail', color=HYBRID, fontsize=9.5, fontstyle='italic',
+            ha='center', va='top', rotation=-4)
+    for label, color, value, (dx, dy), ha in pts:
+        x, y = xy[label]
+        star = 'most accurate' in label
+        ax.scatter([x], [y], s=420 if star else 130, color=color, edgecolor='white', linewidth=1.5 if star else 2,
+                   zorder=4, marker='*' if star else 'o')
+        ax.annotate(f'{label}\n{y:.4f} CSI-M · {100 * x:.1f}% detail', (x, y), xytext=(dx, dy),
+                    textcoords='offset points', ha=ha, va='center', fontsize=9.5, color=INK, linespacing=1.3)
+    fig.tight_layout()
     fig.savefig(ASSETS / 'skill_vs_detail.png', dpi=150, facecolor='white')
     plt.close(fig)
 
