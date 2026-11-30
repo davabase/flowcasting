@@ -67,7 +67,7 @@ storm layout from machine learning with optical-flow detail on top.*
    - **Sharpening losses:** to fight MSE blur we fine-tuned both models with **focal Tversky**
      ([Abraham & Khan, ISBI 2019](https://arxiv.org/abs/1810.07842); rewards
      overlap with storm areas at every intensity and penalizes missed storms more than false alarms), and
-     Earthformer also with a **GAN** loss. A free **quantile map** is the control for both.
+     Earthformer also with a **GAN** loss. A free **intensity calibration** is the control for both.
 
    ![FlowCastNet forecast decomposition: observed radar and motion, advection, growth/decay residual, final prediction and ground truth](report/assets/flowcastnet_anatomy.png)
 
@@ -89,7 +89,7 @@ was left out of model training. Brackets are 95% intervals from 4,000 bootstrap 
 
 *How to read it: higher is more accurate, further right is sharper. Earthformer is accurate but blurry; optical
 flow is sharp but less accurate. Adding a quarter of the optical-flow detail to Earthformer makes it both more
-accurate and five times sharper (0.4500 with the quantile-map recalibration). Adding the detail at full strength
+accurate and five times sharper (0.4500 with intensity calibration). Adding the detail at full strength
 (HintTex) makes it far sharper for a small loss in accuracy. Every other forecast is in the table below.*
 
 | Forecast | Type | CSI-M ↑ | 60-min CSI-M ↑ | FSS-133 (17 km) ↑ | Fine detail (60 min) |
@@ -101,11 +101,11 @@ accurate and five times sharper (0.4500 with the quantile-map recalibration). Ad
 | FlowCastNet + focal Tversky + optical-flow hints | merged | 0.4204 | 0.2731 | 0.7798 | 5.0% |
 | Earthformer (pretrained) | ML | 0.4465 | 0.3099 | 0.8056 | 0.8% |
 | Earthformer + focal Tversky | ML | 0.4424 | 0.2880 | 0.7996 | 1.5% |
-| Earthformer + quantile map (no training) | ML | 0.4482 | **0.3363** | 0.8022 | 1.4% |
+| Earthformer + intensity calibration (no training) | ML | 0.4482 | **0.3363** | 0.8022 | 1.4% |
 | Earthformer + GAN refiner | merged | 0.4363 | 0.3186 | 0.8139 | 48% |
 | **Earthformer + HintTex** | **merged** | 0.4358 | 0.3064 | **0.8289** | 60% |
 | Earthformer + 0.25 × optical-flow detail (no training) | merged | 0.4490 | 0.3094 | 0.8098 | 4.4% |
-| **Earthformer + quantile map + 0.25 × optical-flow detail** | **merged** | **0.4500** | 0.3357 | 0.8052 | 5.0% |
+| **Earthformer + intensity calibration + 0.25 × optical-flow detail** | **merged** | **0.4500** | 0.3357 | 0.8052 | 5.0% |
 
 ---
 
@@ -114,14 +114,14 @@ accurate and five times sharper (0.4500 with the quantile-map recalibration). Ad
 **What worked**
 
 - **Merging beats the strongest single model.** Adding 0.25 × the advected radar detail to Earthformer,
-  with no training, gives **+0.0025 CSI-M** [+0.0020, +0.0031] and 5× more fine detail. With a free
-  quantile map it reaches **0.4500**, the best score in the study (+0.0035 [+0.0016, +0.0053] over Earthformer).
+  with no training, gives **+0.0025 CSI-M** [+0.0020, +0.0031] and 5× more fine detail. With free
+  intensity calibration it reaches **0.4500**, the best score in the study (+0.0035 [+0.0016, +0.0053] over Earthformer).
 - **HintTex gives the most realistic forecasts.** It restores **60%** of real fine detail (Earthformer: 0.8%),
   has the best neighbourhood skill (**FSS 0.806 → 0.829**), and beats the fixed-dose merge at about the
   same sharpness by **+0.0035** [+0.0024, +0.0046]. Full-strength detail still costs 0.011 pixel-wise CSI-M,
   because small cells have moved on by 60 minutes.
 - **Focal Tversky and hints lift FlowCastNet.** The focal Tversky fine-tune adds **+0.031 CSI-M**; about 78%
-  of that is intensity recalibration that a free quantile map also gives (+0.024), and the remaining
+  of that is intensity calibration, which a free calibration step also gives (+0.024), and the remaining
   **+0.0069** [+0.0052, +0.0089] comes from the fine-tune itself. Optical-flow hints add a small,
   seed-consistent **+0.0016** [+0.0011, +0.0020].
 
@@ -204,7 +204,7 @@ and [the CUDA guide](flowcasting_cuda/README.md) for build and benchmark command
 | **FSS-133 (17 km)** | Fractions Skill Score ([Roberts & Lean, 2008](https://doi.org/10.1175/2007MWR2123.1)) for heavy rain (VIL ≥ 133) in a 17 × 17 km window, so a storm a few km off is not counted as a total miss. | Higher |
 | **Fine detail** | 4–16 km spectral power at 60 min as a share of observed radar (~1% is a blur, 100% looks like radar). It also counts artefacts, so read it with CSI-M. | ~100% |
 | **Frequency bias** | Forecast storm area over observed storm area above a threshold. MSE-trained models fall far below 1 on severe cores. | 1.0 |
-| **Quantile map** | Not a metric but a control: a zero-training, per-lead-time remapping of forecast intensities to match real radar. It cannot move storms, so it isolates recalibration from spatial skill. | — |
+| **Intensity calibration** | Not a metric but a control: a zero-training, per-lead-time remapping of forecast intensities so their distribution matches real radar (quantile mapping). It cannot move storms, so it separates calibration from spatial skill. | — |
 
 </details>
 
@@ -311,8 +311,8 @@ Validation CSI-M selects `best.pt`; the test set is evaluated only afterward. Th
 python sharpen_queue.py      # loss study: recipes in experiments/sharpen.txt
 python hint_queue.py         # hint study: recipes in experiments/hints.txt
 
-python fit_qmap.py                                   # Earthformer quantile map, from its 2019 cached forecasts
-python fit_qmap.py --from-val --base runs/flowcast/best.pt --out results/calibration/fc_qmap.npz
+python fit_qmap.py                                   # Earthformer intensity calibration, from its 2019 forecasts
+python fit_qmap.py --from-val --base runs/flowcast/best.pt --out results/calibration/fc_qmap.npz   # FlowCastNet's
 python frontier.py --split val --out results/frontier/val     # choose the optical-flow detail dose
 python frontier.py --split test --out results/frontier/test
 python compare_report.py                             # results/compare/summary.md and summary.json
@@ -326,7 +326,7 @@ The queues train under `runs/audited/` and score the local validation windows in
 The comparison scripts expect the study checkpoints scored into `results/compare/val` and `results/compare/test`
 with `evaluate.py --out`; `evaluate.py` saves per-window hit, miss and false-alarm counts, so `compare_report.py`
 can rescore any subset and resample whole events without rerunning a model. Model sources also accept
-`qmap:<table>|<base>` and `tex:<gain>|<base>`. `experiments/controls.sh` records every command, with two optional
+`qmap:<table>|<base>` (calibrated base) and `tex:<gain>|<base>` (base plus optical-flow detail). `experiments/controls.sh` records every command, with two optional
 training controls behind `TRAIN=1` that were not part of the reported results.
 
 </details>
