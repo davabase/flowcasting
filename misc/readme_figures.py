@@ -3,7 +3,8 @@
     python misc/readme_figures.py            # charts from results/compare (compare_report.py), CPU only
     python misc/readme_figures.py --gif      # also the four-panel hero animation (GPU inference on one test window)
 
-Writes report/assets/skill_vs_detail.png, who_knows_what.png, storm_scales.png and hybrid_storm_a.gif.
+Writes report/assets/skill_vs_detail.png, who_knows_what.png, storm_scales.png, all_methods_storm_a.png and
+hybrid_storm_a.gif.
 """
 import sys
 from pathlib import Path
@@ -151,6 +152,18 @@ def storm_scales(index=302):
     plt.close(fig)
 
 
+def all_methods_grid():
+    """Storm A with every method side by side, from misc/sharpen_figures.py (case 0 is test window 302).
+    The title line, which names the test window, is cropped off for the README."""
+    from PIL import Image
+    source = ROOT / 'results' / 'compare' / 'figures' / 'case0.png'
+    if not source.exists():
+        print(f'Skipped all_methods_storm_a.png: run misc/sharpen_figures.py first ({source} is missing)')
+        return
+    image = Image.open(source)
+    image.crop((0, 44, image.width, image.height)).save(ASSETS / 'all_methods_storm_a.png')
+
+
 def hero_gif(index=302, name='hybrid_storm_a.gif'):
     import torch
 
@@ -182,10 +195,11 @@ def main():
     skill_vs_detail(s)
     who_knows_what(s)
     storm_scales()
+    all_methods_grid()
     if args.gif:
         hero_gif()
     print('Wrote', ', '.join(p.name for p in sorted(ASSETS.glob('*')) if p.stem in
-                             ('skill_vs_detail', 'who_knows_what', 'storm_scales', 'hybrid_storm_a')))
+                             ('skill_vs_detail', 'who_knows_what', 'storm_scales', 'all_methods_storm_a', 'hybrid_storm_a')))
 
 
 if __name__ == '__main__':

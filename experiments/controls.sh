@@ -23,7 +23,7 @@ $PY evaluate.py --split test --methods= --models "fc_qmap=qmap:results/calibrati
 # Case figures for report/overview.html: the same four test windows as the earlier study pages.
 $PY misc/sharpen_figures.py --out results/compare/figures --models "FlowCastNet=runs/flowcast/best.pt,Earthformer=earthformer-pretrained,\
 EF + focal Tversky=runs/audited_depth/sharp/ef_ftversky_deep/last.pt,EF + GAN refiner=runs/audited_depth/hint/ef_gan_nohint_deep/last.pt,\
-EF + HintTex=runs/audited_depth/hint/ef_hinttex_d_deep/last.pt,EF + advected texture=tex:1|earthformer-pretrained"
+EF + HintTex=runs/audited_depth/hint/ef_hinttex_d_deep/last.pt,EF + optical-flow detail=tex:1|earthformer-pretrained"
 
 [ "${TRAIN:-0}" = 1 ] || exit 0
 

@@ -17,6 +17,13 @@ best forecasts come from **merging the two ideas**.
 **Earthformer (ML)** ([Gao et al., NeurIPS 2022](https://arxiv.org/abs/2207.05833)) tracks where the storm goes but blurs its detail. **Merged (Earthformer + HintTex)**, our most
 realistic merge, keeps the ML layout and adds real optical-flow detail on top.*
 
+![The same storm forecast by every method at 15, 30 and 60 minutes ahead, with a zoom on the strongest storm](report/assets/all_methods_storm_a.png)
+
+*Side by side comparision of different methods we tested. Rows are 15, 30 and 60 minutes ahead, then a 128 km zoom on the
+strongest storm at 60 minutes (dashed box). Optical flow keeps real detail but drifts; FlowCastNet, Earthformer and
+the focal Tversky fine-tune blur it away; the GAN refiner, HintTex and the optical-flow detail (added at full strength,
+no training) bring detail back on top of Earthformer.*
+
 [Why merge](#why-merge) · [What we built](#what-we-built) · [Results](#results) · [Key findings](#key-findings) ·
 [CPU vs CUDA](#cpu-vs-cuda-optical-flow) · [What's next](#whats-next) · [Metrics](#metrics) · [Run it](#run-it)
 
@@ -112,7 +119,7 @@ accurate and five times sharper (0.4500 with intensity calibration). Adding the 
 
 **What worked**
 
-- **Merging beats the strongest single model.** Adding 0.25 × the advected radar detail to Earthformer,
+- **Merging beats the strongest single model.** Adding 0.25 × the optical-flow detail to Earthformer,
   with no training, gives **+0.0025 CSI-M** [+0.0020, +0.0031] and 5× more fine detail. With free
   intensity calibration it reaches **0.4500**, the best score in the study (+0.0035 [+0.0016, +0.0053] over Earthformer).
 - **HintTex gives the most realistic forecasts.** It restores **60%** of real fine detail (Earthformer: 0.8%),

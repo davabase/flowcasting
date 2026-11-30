@@ -77,7 +77,9 @@ def main():
     args = parser.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    torch.cuda.set_per_process_memory_fraction(min(1.0, 5e9 / torch.cuda.mem_get_info()[1]))
+    device = 'cuda' if torch.cuda.is_available() else 'cpu'     # four windows: the CPU also works
+    if device == 'cuda':
+        torch.cuda.set_per_process_memory_fraction(min(1.0, 5e9 / torch.cuda.mem_get_info()[1]))
 
     per_sample = dict(np.load('results/sharp_cpu/per_sample_optical_flow.npz'))   # coverage = ground truth only
     cases, meta = pick_cases(per_sample, n_storms=args.cases - 1)
@@ -87,11 +89,12 @@ def main():
     rows = {'Observed': truth.astype(np.float32), 'Optical flow': optical_flow(inputs)[0]}
     for item in args.models.split(','):
         label, _, source = item.partition('=')
-        model = load_model(source.strip(), 'cuda')
+        model = load_model(source.strip(), device)
         rows[label.strip()] = np.concatenate([o['forecast'].float().cpu().numpy()
                                               for o in forecast(model, inputs, batch=1)])
         del model
-        torch.cuda.empty_cache()
+        if device == 'cuda':
+            torch.cuda.empty_cache()
 
     info = []
     for n, idx in enumerate(cases):
