@@ -6,9 +6,9 @@ We built in parallel a GPU-accelerated **optical-flow** forecaster and **machine
 (each covering **384 × 384 km**, one pixel per **1 km × 1 km**), then diagnosed where each one fails, and found that our
 best forecasts come from **merging the two ideas**.
 
-| Best accuracy | Best neighbourhood skill | Native CUDA optical flow | Evaluated on |
+| Best accuracy | Most realistic detail | Optical flow: GPU (CUDA) vs CPU | Evaluated on |
 | :---: | :---: | :---: | :---: |
-| **0.4500 CSI-M**<br>+0.0035 over Earthformer, no network training | **0.8289 FSS-133**<br>60% of real fine detail (Earthformer: 0.8%) | **44× lower latency**<br>9.3 ms vs 410 ms · 8.4× throughput | **1,872 test forecasts**<br>624 radar events, Jun–Nov 2019 |
+| **0.4500 CSI-M**<br>+0.0035 over Earthformer | **60% of real radar detail**<br>Earthformer + HintTex | **44× faster on the GPU**<br>9.3 ms vs 410 ms per forecast · 8.4× more forecasts per second | **1,872 test forecasts**<br>624 radar events, Jun–Nov 2019 |
 
 ![Observed radar, optical flow, Earthformer and the merged forecast for the same storm](report/assets/hybrid_storm_a.gif)
 
@@ -98,7 +98,6 @@ accurate and five times sharper (0.4500 with intensity calibration). Adding the 
 | Optical flow (CPU; CUDA matches) | optical flow | 0.3835 | 0.2546 | 0.7713 | 88% |
 | FlowCastNet (ours) | ML | 0.3878 | 0.2450 | 0.7749 | 5.6% |
 | FlowCastNet + focal Tversky | ML | 0.4189 | 0.2704 | 0.7787 | 5.1% |
-| FlowCastNet + focal Tversky + optical-flow hints | merged | 0.4204 | 0.2731 | 0.7798 | 5.0% |
 | Earthformer (pretrained) | ML | 0.4465 | 0.3099 | 0.8056 | 0.8% |
 | Earthformer + focal Tversky | ML | 0.4424 | 0.2880 | 0.7996 | 1.5% |
 | Earthformer + intensity calibration (no training) | ML | 0.4482 | **0.3363** | 0.8022 | 1.4% |

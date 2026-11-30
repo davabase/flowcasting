@@ -147,24 +147,26 @@ def storm_scales(index=302):
     plt.close(fig)
 
 
-def hero_gif(index=302):
+def hero_gif(index=302, name='hybrid_storm_a.gif'):
     import torch
 
     from flowcast import viz
     from flowcast.data import IN_FRAMES, read_test_samples
     from flowcast.optical_flow import optical_flow
     from flowcast.predict import forecast, load_model
-    torch.cuda.set_per_process_memory_fraction(min(1.0, 5e9 / torch.cuda.mem_get_info()[1]))
+    device = 'cuda' if torch.cuda.is_available() else 'cpu'     # one window: the CPU is fast enough
+    if device == 'cuda':
+        torch.cuda.set_per_process_memory_fraction(min(1.0, 5e9 / torch.cuda.mem_get_info()[1]))
     window = read_test_samples([index])
     inputs, truth = window[:, :IN_FRAMES], window[:, IN_FRAMES:]
     rows = {'Observed': truth[0].astype(np.float32), 'Optical flow': optical_flow(inputs)[0][0].astype(np.float32)}
     for label, source in (('Earthformer (ML)', 'earthformer-pretrained'),
                           ('Optical flow + ML', 'runs/audited_depth/hint/ef_hinttex_d_deep/last.pt')):
-        model = load_model(source, 'cuda')
+        model = load_model(source, device)
         rows[label] = forecast(model, inputs, batch=1)[0]['forecast'][0].float().cpu().numpy()
         del model
         torch.cuda.empty_cache()
-    viz.comparison_gif(ASSETS / 'hybrid_storm_a.gif', inputs[0], rows, scale=0.5, columns=4)
+    viz.comparison_gif(ASSETS / name, inputs[0], rows, scale=0.5, columns=4)
 
 
 def main():
