@@ -1,9 +1,9 @@
 # FlowCast: Optical Flow + Machine Learning for Radar Nowcasting
 
-Predicts the next **60 minutes** of weather radar from the last **65 minutes** on the SEVIR benchmark
+Predicts the next **60 minutes** of weather radar using the past **65 minutes** data on the SEVIR benchmark
 ([Veillette et al., NeurIPS 2020](https://github.com/MIT-AI-Accelerator/neurips-2020-sevir)).
-We built a GPU-accelerated **optical-flow** forecaster and **machine-learning** models, diagnosed where each
-one fails, and found that our best forecasts come from **merging the two**.
+We built in parallel a GPU-accelerated **optical-flow** forecaster and **machine-learning** models to predict radar maps, then diagnosed where each
+one fails, and found that our best forecasts come from **merging the two ideas**.
 
 | Best accuracy | Best neighbourhood skill | Native CUDA optical flow | Evaluated on |
 | :---: | :---: | :---: | :---: |
@@ -26,7 +26,7 @@ realistic merge, keeps the ML layout and adds real optical-flow detail on top.*
 |---|---|---|
 | **How it works** | Extrapolate the latest radar frame along measured pixel motion | Learn 60-min storm evolution from past SEVIR events (5,146 for our FlowCastNet) |
 | **Strength** | Keeps real radar sharpness; best on small cells in the first 15 min | Captures position, growth and decay of large systems over the whole hour |
-| **Weakness** | Cells die and re-form past ~30 min, so crisp detail lands in the wrong place | Averages uncertain futures into a blur (0.8–5.6% of real fine detail at 60 min) |
+| **Weakness** | Cells die and re-form past ~30 min, so crisp detail lands in the wrong place | Averages uncertain futures into a blur (only 0.8–5.6% of real fine detail are left at 60 min mark) |
 | **Test CSI-M** | 0.3835 | 0.3878 (FlowCastNet, ours) · 0.4465 (Earthformer, pretrained) |
 
 ![Correlation with the observed radar by lead time, for small cells, cells and storm systems](report/assets/who_knows_what.png)
